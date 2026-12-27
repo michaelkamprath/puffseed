@@ -91,14 +91,25 @@ def emit(name, c, mask="outline"):
             for i in (-1, 0, 1)
             for j in (-1, 0, 1)
         }
-    elif mask == "full":
-        m = {(x, y) for x in range(c.w) for y in range(c.h)}
     out = [f"{name}: .byte {c.w // 8}, {c.h}"]
     for y in range(c.h):
         b = []
         for bx in range(c.w // 8):
             for s in (c.p, m):
                 b.append(sum(1 << i for i in range(8) if (bx * 8 + i, y) in s))
+        out.append("  .byte " + ",".join(f"${v:02x}" for v in b))
+    art.append("\n".join(out))
+
+
+def emit_tile(name, c):
+    """Add a backdrop tile, 40x32 pixels. It has no size and no mask."""
+    assert (c.w, c.h) == (40, 32)
+    out = [f"{name}:"]
+    for y in range(c.h):
+        b = [
+            sum(1 << i for i in range(8) if (x + i, y) in c.p)
+            for x in range(0, c.w, 8)
+        ]
         out.append("  .byte " + ",".join(f"${v:02x}" for v in b))
     art.append("\n".join(out))
 
@@ -369,7 +380,7 @@ for x in range(0, 40, 4):
     c.dot(x, 0)
 for i in range(4):
     c.dot(8 + i * 3, 13 - i * 3)
-emit("t_pane", c, "full")
+emit_tile("t_pane", c)
 # cellar bricks
 c = Canvas(40, 32)
 for x, y in ((4, 6), (24, 22)):
@@ -379,14 +390,14 @@ for x, y in ((4, 6), (24, 22)):
     for i in range(0, 7, 2):
         c.dot(x, y + i)
         c.dot(x + 14, y + i)
-emit("t_brick", c, "full")
+emit_tile("t_brick", c)
 # stars
 c = Canvas(40, 32)
 for x, y in ((3, 5), (17, 11), (30, 3), (36, 21), (10, 25), (24, 28)):
     c.dot(x, y)
 c.line(22, 17, 24, 17)
 c.line(23, 16, 23, 18)
-emit("t_sky", c, "full")
+emit_tile("t_sky", c)
 # water pipes with flanges
 c = Canvas(40, 32)
 for y in range(0, 32, 4):
@@ -395,7 +406,7 @@ for y in range(0, 32, 4):
 for x in range(4, 17, 2):
     c.dot(x, 10)
     c.dot(x, 13)
-emit("t_pipe", c, "full")
+emit_tile("t_pipe", c)
 # clockwork in the dark
 c = Canvas(40, 32)
 for i in range(24):
@@ -407,7 +418,7 @@ for i in range(6):
     c.dot(17 + math.cos(a) * 4, 15 + math.sin(a) * 4)
 c.dot(36, 3)
 c.dot(36, 28)
-emit("t_clock", c, "full")
+emit_tile("t_clock", c)
 
 # ---- font (5x7 in 8x8 cells) ----
 FONT = {
@@ -450,6 +461,8 @@ FONT = {
     ".": "00000000000C0C",
     ",": "000000000C0408",
     "!": "04040404040004",
+    "(": "02040808080402",
+    ")": "08040202020408",
     "-": "0000001F000000",
     "/": "00010204081000",
     ":": "000C0C000C0C00",

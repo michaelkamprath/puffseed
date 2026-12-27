@@ -195,12 +195,14 @@ title:          SPINIT
 #endif
                 JPS ClearScreen
                 CLB nmotes CLB dead MIB 2,beetle_speed
+                CLB MOTES+30 CLB MOTES+31             ; the two motes beside the name
                 MIV room_title,room_ptr JPS LoadRoomAt
-                MIV text_title1,text_ptr MIZ 13,text_column MIZ 84,row JPS DrawText
-                MIV text_title2,text_ptr MIZ 6,text_column MIZ 112,row JPS DrawText
-                MIV text_title3,text_ptr MIZ 6,text_column MIZ 124,row JPS DrawText
-                MIV text_title4,text_ptr MIZ 6,text_column MIZ 136,row JPS DrawText
-                MIV text_title5,text_ptr MIZ 6,text_column MIZ 148,row JPS DrawText
+                MIV text_title1,text_ptr MIZ 8,text_column MIZ 84,row JPS DrawText
+                MIV text_title2,text_ptr MIZ 7,text_column MIZ 104,row JPS DrawText
+                MIV text_title3,text_ptr MIZ 4,text_column MIZ 122,row JPS DrawText
+                MIV text_title4,text_ptr MIZ 4,text_column MIZ 134,row JPS DrawText
+                MIV text_title5,text_ptr MIZ 4,text_column MIZ 146,row JPS DrawText
+                MIV text_skill,text_ptr MIZ 4,text_column MIZ 158,row JPS DrawText
                 JPS DrawDifficulty
                 MIV text_title6,text_ptr MIZ 15,text_column MIZ 176,row JPS DrawText
                 MIV text_hiscore,text_ptr MIZ 17,text_column MIZ 192,row JPS DrawText
@@ -225,7 +227,7 @@ DrawDifficulty: LDB difficulty STZ index LZB index,difficulty_puffs STB puffs_ma
                 LDZ index LL1 STZ index
                 LZB index,difficulty_names STZ text_ptr INZ index
                 LZB index,difficulty_names STZ text_ptr+1
-                MIZ 6,text_column MIZ 160,row JPA DrawText
+                MIZ 29,text_column MIZ 158,row JPA DrawText
 difficulty_puffs: .byte 8,6,4
 difficulty_names: .2byte text_easy,text_normal,text_hard
 
@@ -693,7 +695,12 @@ CmdBack:        LDZ arg0 LL1 STZ index
                 LZB index,tiletab STZ picture_ptr INZ index LZB index,tiletab STZ picture_ptr+1
                 MIZ 16,arg2
   .down:        CLZ arg1
-  .across:      MVV picture_ptr,gfx_ptr JPS DrawPic
+  .across:      MVV picture_ptr,gfx_ptr MZZ arg2,row    ; a tile: 5 columns, 32 rows, no mask
+  .row:         JPS BgAddr MIZ 5,bytes_left
+  .col:         LDT gfx_ptr STT background_ptr INV gfx_ptr INV background_ptr
+                DEZ bytes_left BNE .col
+                LDZ row ANI 3 CPI 0 BNE .nokey JPS PollKey
+  .nokey:       INZ row LDZ arg2 ADI 32 CPZ row BNE .row
                 LDI 5 AD.Z arg1 CPI 50 BCC .across
                 LDI 32 AD.Z arg2 CPI 240 BCC .down
                 RTS
@@ -1100,13 +1107,14 @@ Pips:           LDI '*' STZ value LDZ pips_lit CPI 0 BNE .on MIZ '.',value JPA .
 ; ------------------------------------------------------------------
 text_hud:       .cstr "LIGHT:00/12 PUFFS:         SEEDS:     SCORE:"
 text_title1:    .cstr "A SEED, SOME STEAM, A LONG WAY UP"
-text_title2:    .cstr "LEFT RIGHT OR A D    DRIFT"
-text_title3:    .cstr "SPACE, UP OR FIRE    PUFF UPWARDS"
-text_title4:    .cstr "DOWN OR S            FOLD AND DIVE"
-text_title5:    .cstr "GATHER THE MOTES, THEN FIND THE BED"
-text_easy:      .cstr "SKILL, LEFT OR RIGHT EASY,   8 PUFFS"
-text_normal:    .cstr "SKILL, LEFT OR RIGHT NORMAL, 6 PUFFS"
-text_hard:      .cstr "SKILL, LEFT OR RIGHT HARD,   4 PUFFS"
+text_title2:    .cstr "GATHER THE MOTES, THEN FIND THE BED"
+text_title3:    .cstr "LEFT RIGHT OR A D        DRIFT"
+text_title4:    .cstr "SPACE, UP OR FIRE        PUFF UPWARDS"
+text_title5:    .cstr "DOWN OR S                FOLD AND DIVE"
+text_skill:     .cstr "SKILL (LEFT OR RIGHT)"
+text_easy:      .cstr "EASY   (8 PUFFS)"
+text_normal:    .cstr "NORMAL (6 PUFFS)"
+text_hard:      .cstr "HARD   (4 PUFFS)"
 text_title6:    .cstr "PRESS SPACE OR FIRE"
 text_hiscore:   .cstr "BEST SEED "
 text_game_over: .cstr " NO SEEDS LEFT "

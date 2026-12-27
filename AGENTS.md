@@ -57,7 +57,7 @@ The language and both instruction sets are documented in the `docs/` folder of [
 - `src/speechlib.min64x4` is a copy with changes, listed at its top. Do not replace it with the original: that one never returns from its delay loop on the Redux.
 - Only a person can judge how a phrase sounds. Speech recognizers guess words from their context and accepted phrases that were wrong to the ear. If you use one, let it hear a single word or half a phrase.
 - If a phrase is unclear, look at the data before trying more takes. An `s` marked as voiced becomes a buzz, and a vowel's first formant tells `ee` (about 250 Hz) from `ay` (about 450 Hz). The voice also runs words together ("seed is" becomes "seeds"); record the parts separately, with `|` in the text.
-- Space is tight: the speech version leaves about 890 bytes below `$F000`.
+- Space is tight: the speech version leaves about 1,650 bytes below `$F000`.
 
 ## Style
 

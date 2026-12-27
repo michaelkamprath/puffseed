@@ -47,7 +47,7 @@ Both are built from the same source. `src/machine.min64x4` maps the instructions
 
 | Memory | Use |
 |---|---|
-| `$8000-$DBFF` | code, rooms, graphics, lookup tables (23 KB; `$DC00-$EFFF` is free) |
+| `$8000-$D8FF` | code, rooms, graphics, lookup tables (22 KB; `$D900-$EFFF` is free) |
 | `$1000-$3E1F` | clean playfield copy, objects, collision zones, mote flags |
 | `$00-$3D` | zero page variables, within `ZERO_PAGE_APPS` |
 
@@ -67,7 +67,7 @@ With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-e
 - `make speech-preview` - writes WAV files of how the card will say each phrase to `build/speech-preview`.
 - `tools/lpc.py` - converts any WAV file to TMS5220 data, and back to a WAV file that sounds like the card.
 
-The speech version uses `$8000-$EC85`, and 5 bytes of `ZERO_PAGE_LIBS`.
+The speech version uses `$8000-$E985`, and 5 bytes of `ZERO_PAGE_LIBS`.
 
 ## Tests
 
