@@ -17,7 +17,7 @@ An original game for the [Minimal 64x4](https://github.com/slu4coder/Minimal-64x
 | Down or S | down | fold and dive |
 | P / Esc | | pause / title screen, then back to MinOS |
 
-Thorns, beetles, spiders, water drops, cogs and moths cost a seed. So does resting on a surface for more than about a second, because the seed takes root there. A moth flies after the light you carry, but a puff close to it blows it away. Blown into a cog, it breaks the cog. The joystick adapter at `$FE70` is optional and detected at start.
+Thorns, beetles, spiders, water drops, cogs and moths cost a seed. So does resting on a surface for more than about a second, because the seed takes root there. A moth flies after the light you carry, but a puff close to it blows it away. Blown into a cog, it breaks the cog. The [joystick adapter card](https://github.com/michaelkamprath/minimal-64x4-expansion-cards/tree/main/joystick-adapter) at `$FE70` is optional and detected at start.
 
 ## Levels and difficulty
 
