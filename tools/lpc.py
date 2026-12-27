@@ -7,6 +7,10 @@ Usage: lpc.py encode in.wav out.lpc    (out.lpc is raw binary)
 
 Only encode needs numpy. Its input is 16 bit mono at any sample rate. The
 coefficient tables were read from decapped chips by the MAME project.
+
+The tables and the class Voice are based on MAME, BSD-3-Clause, copyright
+Frank Palazzolo, Aaron Giles, Jonathan Gevaryahu, Raphael Nabet, Couriersud,
+Michael Zapf. The license is in LICENSES/MAME-BSD-3-Clause.txt.
 """
 
 import array
