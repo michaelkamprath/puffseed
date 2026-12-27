@@ -649,9 +649,36 @@ def place(room, x, y, speed_x):
     ]
 
 
+def dirty_bytes(screen, background, objects, player, count):
+    """Return where the screen differs from the background, beside sprites."""
+    free = [[True] * 50 for _ in range(240)]
+    for i in range(count[0]):
+        entry = objects[i * 16: i * 16 + 16]
+        cover(free, word(entry[1:3]) // 8, entry[3], 5, 32)
+    cover(free, word(player) // 8, player[2], 4, 22)
+    return {
+        (x, y)
+        for y in range(16, 240)
+        for x in range(50)
+        if free[y][x]
+        and screen[12 + y * 64 + x] != background[(y - 16) * 50 + x]
+    }
+
+
 def check_clean_screen(level):
-    """In every room, all but the sprites must equal the clean background."""
+    """In every room, all but the sprites must equal the clean background.
+
+    A sprite may be between its move and its drawing, so look twice, about
+    a frame apart. What is wrong both times stays on the screen.
+    """
     bad = []
+    look = [
+        "+0 peek 4300 15360",
+        "+0 peek 1000 11200",
+        "+0 peek 3c00 256",
+        peek("player_pixel_x", 3),
+        peek("nobj"),
+    ]
     for room in rooms(level):
         script = START + [poke("level", level)]
         if level or room != 8:
@@ -664,31 +691,13 @@ def check_clean_screen(level):
                 poke("player_y", 5, offset=1),
                 poke("player_vx", 16),
             ]
-        script += [
-            poke("hud", 0, delay=9000000),
-            "+0 peek 4300 15360",
-            "+0 peek 1000 11200",
-            "+0 peek 3c00 256",
-            peek("player_pixel_x", 3),
-            peek("nobj"),
-            peek("roomno"),
-            "+1 quit",
-        ]
+        script += [poke("hud", 0, delay=9000000)] + look
+        script += [poke("hud", 0, delay=250000)] + look
+        script += [peek("roomno"), "+1 quit"]
         values, _ = run(script)
-        screen, background, objects, player, count, room_shown = values[-6:]
-        free = [[True] * 50 for _ in range(240)]
-        for i in range(count[0]):
-            entry = objects[i * 16: i * 16 + 16]
-            cover(free, word(entry[1:3]) // 8, entry[3], 5, 32)
-        cover(free, word(player) // 8, player[2], 4, 22)
-        wrong = 0
-        for y in range(16, 240):
-            for x in range(50):
-                shown = screen[12 + y * 64 + x]
-                clean = background[(y - 16) * 50 + x]
-                wrong += free[y][x] and shown != clean
-        if wrong or room_shown != [room]:
-            bad.append((room, room_shown, wrong))
+        wrong = dirty_bytes(*values[-11:-6]) & dirty_bytes(*values[-6:-1])
+        if wrong or values[-1] != [room]:
+            bad.append((room, values[-1], len(wrong)))
     return not bad, bad
 
 

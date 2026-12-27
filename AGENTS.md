@@ -1,10 +1,10 @@
 # Repository Guidelines
 
-Driftseed is a game for the Minimal 64x4 and the Minimal 64x4 Redux, two 8 MHz TTL computers, written in BespokeASM assembly. Read `README.md` first for the controls, levels, build targets and memory map. This file holds what is easy to get wrong.
+Puffseed is a game for the Minimal 64x4 and the Minimal 64x4 Redux, two 8 MHz TTL computers, written in BespokeASM assembly. Read `README.md` first for the controls, levels, build targets and memory map. This file holds what is easy to get wrong.
 
 ## Ground rules
 
-- Driftseed is an original game inspired by Glider. Do not copy Glider's code, art, rooms or text into it.
+- Puffseed is an original game inspired by Glider. Do not copy Glider's code, art, rooms or text into it.
 - One source builds four versions: each machine, with and without speech. Every change has to work in all four.
 - The normal builds must contain no speech code or data. Keep all of it inside `#ifdef SPEECH_ENABLED`.
 - Do not commit or push unless asked in that moment. Stage the changes, say what is ready, and suggest a commit message.
@@ -14,7 +14,7 @@ Driftseed is a game for the Minimal 64x4 and the Minimal 64x4 Redux, two 8 MHz T
 
 - `make` builds the normal versions, `make speech` the speech versions, `make test` tests all four. Run `make test` after any change to `src/`; it takes about a minute. It needs BespokeASM 0.10.0 or later, Python 3 and a C compiler.
 - `make test` builds the emulator and downloads the microcode when they are missing. Run `make emu` first if you start several `test-*` targets at the same time, or they will build it at once and fail.
-- To run one check: `make build/driftseed.hex build/driftseed.sym emu`, then `python3 tests/checks.py walls1`. `MACHINE=original|redux|original-speech|redux-speech` selects the build, which needs its own `.hex` and `.sym`.
+- To run one check: `make build/puffseed.hex build/puffseed.sym emu`, then `python3 tests/checks.py walls1`. `MACHINE=original|redux|original-speech|redux-speech` selects the build, which needs its own `.hex` and `.sym`.
 - Add `-W` to the BespokeASM command to turn warnings into errors.
 - To start at any level, hold shift on the title and press 8 3 8, then 1 to 5. `tests/playbot.py 1 2 5` plays only level 5, on hard, with seed 1.
 - `tests/playbot.py` does not win all its games. `GAMES` in the `Makefile` lists them as difficulty-seed, for a whole game, or difficulty-seed-level. It almost never wins a whole game on hard, so there each level is played alone. Any change to timing gives each random seed a different game, so a lost game in `make test` is not proof of a bug. Do not just pick another seed: compare the win rate before and after over a dozen or more games per difficulty, and change `GAMES` or `GAMES_SPEECH` only if it has not dropped.
@@ -58,7 +58,7 @@ The language and both instruction sets are documented in the `docs/` folder of [
 - `src/speechlib.min64x4` is a copy with changes, listed at its top. Do not replace it with the original: that one never returns from its delay loop on the Redux.
 - Only a person can judge how a phrase sounds. Speech recognizers guess words from their context and accepted phrases that were wrong to the ear. If you use one, let it hear a single word or half a phrase.
 - If a phrase is unclear, look at the data before trying more takes. An `s` marked as voiced becomes a buzz, and a vowel's first formant tells `ee` (about 250 Hz) from `ay` (about 450 Hz). The voice also runs words together ("seed is" becomes "seeds"); record the parts separately, with `|` in the text.
-- Space is tight: the speech version leaves about 160 bytes below `$F000`.
+- Space is tight: the speech version leaves about 450 bytes below `$F000`.
 
 ## Style
 

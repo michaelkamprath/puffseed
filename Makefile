@@ -1,8 +1,8 @@
-# make           both versions: build/driftseed.hex and build/driftseed-redux.hex
+# make           both versions: build/puffseed.hex and build/puffseed-redux.hex
 # make original  only the Minimal 64x4 version
 # make redux     only the Minimal 64x4 Redux version
 # make speech    both versions with speech, for the TMS5220 speech card:
-#                build/driftseed-speech.hex and build/driftseed-redux-speech.hex
+#                build/puffseed-speech.hex and build/puffseed-redux-speech.hex
 # make speech-preview  WAV files of how the card will sound, in build/speech-preview
 # make art       regenerate the graphics and lookup tables
 # make test      run the checks and scripted playthroughs in the emulator, on both
@@ -17,23 +17,23 @@ SRC = $(wildcard src/*.min64x4)
 ASM = bespokeasm compile -I src -n -p
 
 SPEECH = -D SPEECH_ENABLED
-HEX = -t intel_hex --pretty-print-output $@ src/driftseed.min64x4
-SYM = -t symbols --pretty-print-output $@ src/driftseed.min64x4
+HEX = -t intel_hex --pretty-print-output $@ src/puffseed.min64x4
+SYM = -t symbols --pretty-print-output $@ src/puffseed.min64x4
 
 all: original redux
-original: build/driftseed.hex
-redux: build/driftseed-redux.hex
-speech: build/driftseed-speech.hex build/driftseed-redux-speech.hex
+original: build/puffseed.hex
+redux: build/puffseed-redux.hex
+speech: build/puffseed-speech.hex build/puffseed-redux-speech.hex
 speech-preview:
 	python3 tools/lpc.py preview src/speech.min64x4 build/speech-preview
-build/driftseed.hex: $(SRC) $(CONFIG) ; $(ASM) -c $(CONFIG) $(HEX)
-build/driftseed.sym: $(SRC) $(CONFIG) ; $(ASM) -c $(CONFIG) $(SYM)
-build/driftseed-redux.hex: $(SRC) $(CONFIG_REDUX) ; $(ASM) -c $(CONFIG_REDUX) $(HEX)
-build/driftseed-redux.sym: $(SRC) $(CONFIG_REDUX) ; $(ASM) -c $(CONFIG_REDUX) $(SYM)
-build/driftseed-speech.hex: $(SRC) $(CONFIG) ; $(ASM) $(SPEECH) -c $(CONFIG) $(HEX)
-build/driftseed-speech.sym: $(SRC) $(CONFIG) ; $(ASM) $(SPEECH) -c $(CONFIG) $(SYM)
-build/driftseed-redux-speech.hex: $(SRC) $(CONFIG_REDUX) ; $(ASM) $(SPEECH) -c $(CONFIG_REDUX) $(HEX)
-build/driftseed-redux-speech.sym: $(SRC) $(CONFIG_REDUX) ; $(ASM) $(SPEECH) -c $(CONFIG_REDUX) $(SYM)
+build/puffseed.hex: $(SRC) $(CONFIG) ; $(ASM) -c $(CONFIG) $(HEX)
+build/puffseed.sym: $(SRC) $(CONFIG) ; $(ASM) -c $(CONFIG) $(SYM)
+build/puffseed-redux.hex: $(SRC) $(CONFIG_REDUX) ; $(ASM) -c $(CONFIG_REDUX) $(HEX)
+build/puffseed-redux.sym: $(SRC) $(CONFIG_REDUX) ; $(ASM) -c $(CONFIG_REDUX) $(SYM)
+build/puffseed-speech.hex: $(SRC) $(CONFIG) ; $(ASM) $(SPEECH) -c $(CONFIG) $(HEX)
+build/puffseed-speech.sym: $(SRC) $(CONFIG) ; $(ASM) $(SPEECH) -c $(CONFIG) $(SYM)
+build/puffseed-redux-speech.hex: $(SRC) $(CONFIG_REDUX) ; $(ASM) $(SPEECH) -c $(CONFIG_REDUX) $(HEX)
+build/puffseed-redux-speech.sym: $(SRC) $(CONFIG_REDUX) ; $(ASM) $(SPEECH) -c $(CONFIG_REDUX) $(SYM)
 build/%.yaml:
 	@mkdir -p build
 	curl -fsSL --max-time 60 -o $@.tmp $(ISA_URL)/$*/$*.yaml && mv $@.tmp $@
@@ -52,13 +52,13 @@ GAMES_SPEECH = 0-2 1-2 1-3 2-1-1 2-3-2 2-1-3 2-2-4 2-1-5
 TESTS = $(CHECKS:%=check-%) $(GAMES:%=play-%)
 TESTS_SPEECH = $(CHECKS:%=check-%) check-speech check-puff check-mote_sound $(GAMES_SPEECH:%=play-%)
 test: test-original test-redux test-original-speech test-redux-speech
-test-original: build/driftseed.hex build/driftseed.sym emu
+test-original: build/puffseed.hex build/puffseed.sym emu
 	@MACHINE=original $(MAKE) --no-print-directory -j 10 $(TESTS)
-test-redux: build/driftseed-redux.hex build/driftseed-redux.sym emu
+test-redux: build/puffseed-redux.hex build/puffseed-redux.sym emu
 	@MACHINE=redux $(MAKE) --no-print-directory -j 10 $(TESTS)
-test-original-speech: build/driftseed-speech.hex build/driftseed-speech.sym emu
+test-original-speech: build/puffseed-speech.hex build/puffseed-speech.sym emu
 	@MACHINE=original-speech $(MAKE) --no-print-directory -j 10 $(TESTS_SPEECH)
-test-redux-speech: build/driftseed-redux-speech.hex build/driftseed-redux-speech.sym emu
+test-redux-speech: build/puffseed-redux-speech.hex build/puffseed-redux-speech.sym emu
 	@MACHINE=redux-speech $(MAKE) --no-print-directory -j 10 $(TESTS_SPEECH)
 check-%: ; @python3 tests/checks.py $*
 play-%: ; @python3 tests/playbot.py $(word 2,$(subst -, ,$*)) $(word 1,$(subst -, ,$*)) $(word 3,$(subst -, ,$*))

@@ -12,8 +12,8 @@ REDUX = NAME.startswith("redux")
 SPEECH = NAME.endswith("-speech")
 MACHINE_SUFFIX = "-redux" if REDUX else ""
 SUFFIX = MACHINE_SUFFIX + ("-speech" if SPEECH else "")
-HEX = f"build/driftseed{SUFFIX}.hex"
-SYM = f"build/driftseed{SUFFIX}.sym"
+HEX = f"build/puffseed{SUFFIX}.hex"
+SYM = f"build/puffseed{SUFFIX}.sym"
 EMU = [
     "tools/emu/emu",
     f"tools/emu/ucode{MACHINE_SUFFIX}.bin",

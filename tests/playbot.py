@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plays Driftseed from the title to the end by joystick only.
+"""Plays Puffseed from the title to the end by joystick only.
 
 Usage: playbot.py [seed] [difficulty 0-2] [level 1-5] [screenshot prefix]
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates src/art.min64x4 (all Driftseed graphics) and src/tables.min64x4.
+"""Generates src/art.min64x4 (all Puffseed graphics) and src/tables.min64x4.
 
 Everything is drawn here from scratch. Sprite format: width in bytes, height,
 then per row (data, mask) byte pairs. Bit 0 is the leftmost pixel; a mask bit
@@ -526,8 +526,8 @@ for a in range(32, 96):
     o.append("  .byte " + ",".join(f"${v:02x}" for v in r))
 art.append("\n".join(o))
 # title lettering
-c = Canvas(272, 40)
-for i, ch in enumerate("DRIFTSEED"):
+c = Canvas(240, 40)
+for i, ch in enumerate("PUFFSEED"):
     for y, v in enumerate(rows(ch)):
         for x in range(5):
             if v >> (4 - x) & 1:

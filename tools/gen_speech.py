@@ -27,7 +27,8 @@ TARGET = "src/speech.min64x4"
 # Without one, "game is" sounds like "games". The speech data in use has that
 # one joined by hand, with a shorter pause.
 PHRASES = (
-    ("title", "Welcome to Drift Seed.", 1.3),
+    # parts of the title (to, p, ff) were put in by hand: do not redo it
+    ("title", "Welcome to Puff Seed.", 1.3),
     ("level1", "The greenhouse level.", 1.35),
     ("level2", "The water works level.", 1.2),
     ("level3", "The clock tower level.", 1.35),
@@ -69,14 +70,15 @@ BED_NEEDS = lpc.tune(
     ((7, 182),) * 4 + ((0, 182),) * 2 + ((7, 136),) * 7 + ((5, 136), (3, 136)),
     ((600, 250), (1300, 300)),
 )
-# A cog breaks: a crack, a ring of metal, and a crash when its half has fallen.
+# A cog breaks: two clicks, a spring that wobbles down, and a last click.
 JAM = lpc.clatter(
-    ((11, 0), (8, 0))
-    + ((9, 210), (9, 210), (8, 210), (7, 210), (6, 210), (5, 210), (4, 210))
-    + ((3, 210),) * 4 + ((2, 210),) * 9
-    + ((11, 0), (9, 0), (8, 70), (7, 70), (6, 0), (4, 0), (2, 0)),
+    ((11, 0), (6, 0), (0, 0), (0, 0), (11, 0), (6, 0), (0, 0))
+    + ((10, 180), (10, 240), (9, 170), (9, 225), (8, 160), (8, 210))
+    + ((7, 150), (7, 195), (6, 140), (6, 180), (5, 130), (5, 165))
+    + ((4, 120), (4, 150), (3, 110), (3, 140), (0, 0))
+    + ((11, 0), (6, 0), (2, 0)),
     ((1200, 500), (2600, 700)),
-    ((900, 120), (2300, 150)),
+    ((700, 200), (1700, 250)),
 )
 # Those before the puff are as important as a phrase, see SayMote in the game.
 SOUND_EFFECTS = {

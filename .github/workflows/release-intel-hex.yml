@@ -32,18 +32,18 @@ jobs:
           set -euo pipefail
 
           make original redux speech
-          test -s build/driftseed.hex
-          test -s build/driftseed-redux.hex
-          test -s build/driftseed-speech.hex
-          test -s build/driftseed-redux-speech.hex
+          test -s build/puffseed.hex
+          test -s build/puffseed-redux.hex
+          test -s build/puffseed-speech.hex
+          test -s build/puffseed-redux-speech.hex
 
           # a tag may contain slashes, a file name may not
           version="${RELEASE_TAG//\//-}"
           mkdir -p dist
-          cp build/driftseed.hex "dist/driftseed.${version}.hex"
-          cp build/driftseed-redux.hex "dist/driftseed-redux.${version}.hex"
-          cp build/driftseed-speech.hex "dist/driftseed-speech.${version}.hex"
-          cp build/driftseed-redux-speech.hex "dist/driftseed-redux-speech.${version}.hex"
+          cp build/puffseed.hex "dist/puffseed.${version}.hex"
+          cp build/puffseed-redux.hex "dist/puffseed-redux.${version}.hex"
+          cp build/puffseed-speech.hex "dist/puffseed-speech.${version}.hex"
+          cp build/puffseed-redux-speech.hex "dist/puffseed-redux-speech.${version}.hex"
 
       - name: Upload release assets
         uses: softprops/action-gh-release@v2

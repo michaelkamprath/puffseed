@@ -1,8 +1,8 @@
-# Driftseed
+# Puffseed
 
 An original game for the [Minimal 64x4](https://github.com/slu4coder/Minimal-64x4-Home-Computer), compiled with the BespokeASM assembler. Steer a dandelion seed through a ruined clockwork greenhouse: ride the steam, gather sun motes, and plant the seed in the bed to open the next level.
 
-Driftseed is heavily inspired by John Calhoun's classic Macintosh game Glider, whose [Glider 4 source code](https://github.com/softdorothy/Glider4) is available under the MIT license. It is an original game rather than a port, and contains none of Glider's code, art or house data.
+Puffseed is heavily inspired by John Calhoun's classic Macintosh game Glider, whose [Glider 4 source code](https://github.com/softdorothy/Glider4) is available under the MIT license. It is an original game rather than a port, and contains none of Glider's code, art or house data.
 
 ## Controls
 
@@ -31,14 +31,14 @@ Choose the difficulty on the title screen with left and right. It sets how many 
 
 ## Build and run
 
-Each GitHub release has ready-made HEX files for both machines: `driftseed.<version>.hex` for the Minimal 64x4 and `driftseed-redux.<version>.hex` for the Minimal 64x4 Redux. The files with `-speech` in their name are for machines with the speech card, see [Speech](#speech). To build them yourself:
+Each GitHub release has ready-made HEX files for both machines: `puffseed.<version>.hex` for the Minimal 64x4 and `puffseed-redux.<version>.hex` for the Minimal 64x4 Redux. The files with `-speech` in their name are for machines with the speech card, see [Speech](#speech). To build them yourself:
 
 ```
     make            # both versions
-    make original   # build/driftseed.hex, for the Minimal 64x4
-    make redux      # build/driftseed-redux.hex, for the Minimal 64x4 Redux
-    make speech     # the same two with speech: build/driftseed-speech.hex
-                    # and build/driftseed-redux-speech.hex
+    make original   # build/puffseed.hex, for the Minimal 64x4
+    make redux      # build/puffseed-redux.hex, for the Minimal 64x4 Redux
+    make speech     # the same two with speech: build/puffseed-speech.hex
+                    # and build/puffseed-redux-speech.hex
 ```
 
 `make clean` deletes everything that was built or downloaded, so the next build starts from scratch and needs a network connection.
@@ -49,11 +49,11 @@ Both are built from the same source. `src/machine.min64x4` maps the instructions
 
 | Memory | Use |
 |---|---|
-| `$8000-$E0FF` | code, rooms, graphics, lookup tables (24 KB; `$E100-$EFFF` is free) |
+| `$8000-$DFFF` | code, rooms, graphics, lookup tables (24 KB; `$E000-$EFFF` is free) |
 | `$1000-$3E1F` | clean playfield copy, objects, collision zones, mote flags |
 | `$00-$3D` | zero page variables, within `ZERO_PAGE_APPS` |
 
-- `src/driftseed.min64x4` - the game. Speeds are the constants under "tuning"; the frame rate is the spin count in `FrameWait`.
+- `src/puffseed.min64x4` - the game. Speeds are the constants under "tuning"; the frame rate is the spin count in `FrameWait`.
 - `src/machine.min64x4` - the differences between the two machines.
 - `src/rooms.min64x4` - the rooms, as short command lists, and the tables that set the start room, motes and enemy speeds of each level.
 - `tools/gen_art.py` - draws all graphics and writes the tables (`make art`).
@@ -69,7 +69,7 @@ With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-e
 - `make speech-preview` - writes WAV files of how the card will say each phrase to `build/speech-preview`.
 - `tools/lpc.py` - converts any WAV file to TMS5220 data, and back to a WAV file that sounds like the card.
 
-The speech version uses `$8000-$EF59`, and 5 bytes of `ZERO_PAGE_LIBS`.
+The speech version uses `$8000-$EE3C`, and 5 bytes of `ZERO_PAGE_LIBS`.
 
 ## Tests
 
@@ -77,7 +77,7 @@ The speech version uses `$8000-$EF59`, and 5 bytes of `ZERO_PAGE_LIBS`.
 
 ## License and credits
 
-Driftseed is released under the [MIT license](LICENSE).
+Puffseed is released under the [MIT license](LICENSE).
 
 - Glider, by John Calhoun, is the main inspiration for the game. [Glider 4](https://github.com/softdorothy/Glider4) is MIT licensed, Copyright (c) 2016 softdorothy.
 - The [Minimal 64x4](https://github.com/slu4coder/Minimal-64x4-Home-Computer) was designed by Carsten Herting (slu4). The emulator build downloads his microcode tables from that repository; they are not included here and this license does not cover them.

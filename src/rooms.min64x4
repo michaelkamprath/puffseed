@@ -1,5 +1,5 @@
 ; ------------------------------------------------------------------
-; Driftseed rooms. Every level has three floors of four; 1 to 3 below.
+; Puffseed rooms. Every level has three floors of four; 1 to 3 below.
 ; Rooms 0-3 are the top floor, 4-7 the middle, 8-11 the bottom.
 ;
 ; Level 1, the greenhouse:
@@ -69,9 +69,10 @@ name_tower: .cstr " NEXT: LEVEL 3, THE CLOCK TOWER "
 name_obs:   .cstr " NEXT: LEVEL 4, THE OBSERVATORY "
 name_boss:  .cstr " LAST: THE GREAT CLOCKWORK "
 
-room_title: .byte C_BACK,SKY, C_PIC,P_LOGO,8,34
-            .byte C_SPIDER,47,68,208, C_FILL,6,47,208,1,20      ; its thread reaches the ground
-            .byte C_PIC,P_MOON,44,20, C_FILL,0,44,60,6,8        ; the moon on a shelf
+room_title: .byte C_BACK,SKY, C_PIC,P_LOGO,10,34
+            .byte C_SPIDER,47,100,208, C_FILL,6,47,208,1,20     ; its thread reaches the ground
+            .byte C_FILL,3,47,24,1,68                           ; and starts at the shelf
+            .byte C_PIC,P_MOON,44,20, C_FILL,0,44,92,6,8
             .byte C_FILL,2,0,228,50,12, C_FILL,4,0,228,50,1
             .byte C_PIC,P_FERN,1,196, C_PIC,P_CAN,40,204
             .byte C_STEAM,34,170,227
