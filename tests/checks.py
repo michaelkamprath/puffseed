@@ -7,6 +7,7 @@ Usage: checks.py <name>, where the names are the keys of CHECKS below.
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, "tools")
 import sym  # noqa: E402
@@ -342,42 +343,96 @@ def check_puff():
     return good, (spoken, missed, lines[-1])
 
 
+def check_mote_sound():
+    """A mote must be heard, also after a puff, but not during a phrase."""
+    second = 8000000
+    puff = ["+400000 key 29", "+400000 key f0 29"]
+    calm = [poke("settle", 0), poke("grace", 60)]
+    wait = place(None, 60, 60, 0) + calm
+    wait = (wait + [f"+{second // 4} peek 0 1"]) * 10
+    # walk back into the first room, where the mote is there again
+    enter = ["+1 poke 3e00 0"] + place(7, 0x170, 92, 16) + calm
+    enter += [f"+{second // 2} peek 0 1"]
+    take = place(None, 320, 32, 0) + calm + [f"+{second // 4} peek 0 1"]
+    script = ["1000 nojoy", f"+{3 * second} peek 0 1"] + puff  # start
+    script += [f"+{second} peek 0 1"] + wait
+    script += enter + take + wait
+    script += enter + puff + take + wait
+    script += enter + [poke("nmotes", 11)] + take + enter + take + wait
+    script += [peek("nmotes"), "+1 speech", "+1 quit"]
+    result = subprocess.run(
+        sym.EMU,
+        input="\n".join(script) + "\n",
+        capture_output=True,
+        text=True,
+        timeout=55,
+    )
+    lines = result.stdout.splitlines()
+    line = next(line for line in lines if "speech:" in line)
+    spoken, missed = spoken_phrases(line)
+    good = spoken[1:] == [
+        ("level1", "end"),
+        ("mote", "end"),
+        ("puff", "end"),
+        ("mote", "end"),
+        ("bed_ready", "end"),
+    ]
+    good = good and not missed and lines[-3].endswith(": 0d")
+    return good, (spoken, missed, lines[-3], lines[-1])
+
+
 def check_walls(level):
-    """The seed must leave a room through its open sides, and only those."""
+    """The seed must leave a room through its openings, and only those."""
     with open("src/rooms.min64x4") as file:
         source = file.read()
     prefix = ("room", "water", "tower")[level]
-    # side: bit, neighbour, x, y, speeds x and y (pixels, 1/16 pixels)
+    # a doorway is open from y 64 to 179, a shaft from x 152 to 247
+    beside_door = (24, 32, 40, 48, 56, 164, 172, 180, 188, 196, 204)
+    beside_shaft = (6, 40, 80, 120, 136, 240, 256, 280, 320, 360)
+    # side: bit, neighbour, speeds x and y (1/16 pixels), then positions in
+    # front of the opening and of the wall beside it
     pushes = {
-        "left": (1, -1, 14, 100, -60, 0),
-        "right": (2, 1, 356, 100, 60, 0),
-        "up": (4, -4, 188, 30, 0, -60),
-        "down": (8, 4, 188, 196, 0, 50),
+        "left": (1, -1, -36, 0, (14, 100), [(14, y) for y in beside_door]),
+        "right": (2, 1, 36, 0, (356, 100), [(352, y) for y in beside_door]),
+        "up": (4, -4, 0, -48, (188, 40), [(x, 40) for x in beside_shaft]),
+        "down": (8, 4, 0, 50, (188, 185), [(x, 185) for x in beside_shaft]),
     }
-    bad = []
-    for room in range(12):
+
+    def push(room, name):
+        """Return the pushes that ended in the wrong room."""
+        bit, step, speed_x, speed_y, opening, wall = pushes[name]
         match = re.search(
             rf"^{prefix}{room}:.*?C_EDGES,([\d+]+)", source, re.M | re.S
         )
         sides = sum(int(bit) for bit in match[1].split("+"))
-        for name, (bit, step, x, y, speed_x, speed_y) in pushes.items():
-            script = START + [poke("level", level)]
-            script += place(room - 1, 0x170, 92, 16)
-            script += [peek("roomno", 1, 9000000)]
+        script = START + [poke("level", level)]
+        script += place(room - 1, 0x170, 92, 16)
+        script += [peek("roomno", 1, 9000000)]
+        for x, y in wall + [opening]:
             script += place(None, x, y, speed_x)
             for _ in range(12):
                 # hold the seed at speed, unharmed, for a few frames
                 script += [
                     poke("grace", 60, delay=200000),
+                    poke("dead", 0),
+                    poke("settle", 0),
                     poke("player_vx", speed_x),
                     poke("player_vy", speed_y),
                 ]
-            script += [peek("roomno", 1, 200000), "+1 quit"]
-            values, _ = run(script)
-            before, after = values[-2:]
-            expected = room + step if sides & bit else room
-            if before != [room] or after != [expected]:
-                bad.append((room, name, before, after))
+            script += [peek("roomno", 1, 200000)]
+        values, _ = run(script + ["+1 quit"])
+        rooms = [value[0] for value in values[-len(wall) - 2:]]
+        expected = [room] * (len(wall) + 1)
+        expected += [room + step if sides & bit else room]
+        for i, (found, right) in enumerate(zip(rooms, expected)):
+            if found != right:  # the pushes after it start in another room
+                where = (["start"] + wall + [opening])[i]
+                return [(room, name, where, found)]
+        return []
+
+    with ThreadPoolExecutor(4) as pool:
+        jobs = [(room, name) for room in range(12) for name in pushes]
+        bad = sum(pool.map(lambda job: push(*job), jobs), [])
     return not bad, bad
 
 
@@ -447,6 +502,7 @@ CHECKS = {
     "key_bytes": check_key_bytes,
     "speech": check_speech,
     "puff": check_puff,
+    "mote_sound": check_mote_sound,
     "walls1": lambda: check_walls(0),
     "walls2": lambda: check_walls(1),
     "walls3": lambda: check_walls(2),

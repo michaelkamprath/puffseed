@@ -59,15 +59,15 @@ Both are built from the same source. `src/machine.min64x4` maps the instructions
 
 ## Speech
 
-With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-expansion-cards/tree/main/speech-synthesizer) at `$FEC0`, the game can announce the levels and what happens to your seed, and each puff makes a soft hiss. This is a separate build, made by defining the symbol `SPEECH_ENABLED` (`-D SPEECH_ENABLED`, which `make speech` does). It needs the card: without one it can wait forever for an answer. The normal build contains no speech code or data, and never touches the card.
+With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-expansion-cards/tree/main/speech-synthesizer) at `$FEC0`, the game can announce the levels and what happens to your seed, each puff makes a soft hiss, each mote a short chime, and a lost seed a falling one. This is a separate build, made by defining the symbol `SPEECH_ENABLED` (`-D SPEECH_ENABLED`, which `make speech` does). It needs the card: without one it can wait forever for an answer. The normal build contains no speech code or data, and never touches the card.
 
 - `src/speechlib.min64x4` - the card's library, copied from minimal-64x4-expansion-cards. Its changes are listed at the top.
 - `src/speech.min64x4` - the phrases as TMS5220 data (3 KB), written by `tools/gen_speech.py`. The build does not need that script or its requirements.
-- `tools/gen_speech.py` - speaks the phrases with [Piper](https://github.com/OHF-Voice/piper1-gpl) and converts them. To use another voice or your own recordings, put WAV files in its folder; see the top of the script. The puff is made there too, from a list of loudness values (`PUFF`). The script can also redo single phrases and leave the others as they are.
+- `tools/gen_speech.py` - speaks the phrases with [Piper](https://github.com/OHF-Voice/piper1-gpl) and converts them. To use another voice or your own recordings, put WAV files in its folder; see the top of the script. The sound effects are made there too, from lists of loudness and pitch (`PUFF`, `MOTE` and `LOST`). The script can also redo single phrases and leave the others as they are.
 - `make speech-preview` - writes WAV files of how the card will say each phrase to `build/speech-preview`.
 - `tools/lpc.py` - converts any WAV file to TMS5220 data, and back to a WAV file that sounds like the card.
 
-The speech version uses `$8000-$ED83`, and 5 bytes of `ZERO_PAGE_LIBS`.
+The speech version uses `$8000-$EC85`, and 5 bytes of `ZERO_PAGE_LIBS`.
 
 ## Tests
 

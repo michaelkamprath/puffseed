@@ -346,11 +346,10 @@ def pack(frames, scale):
     )
 
 
-def hiss(energies, peaks):
-    """Return the data of a noise, without a recording.
+def resonances(peaks):
+    """Return the k indexes of a filter with peaks in its spectrum.
 
-    The energies are indexes of ENERGY, one per 25 ms. The two peaks of its
-    spectrum are (frequency, bandwidth) pairs in Hz.
+    The peaks are up to five (frequency, bandwidth) pairs in Hz.
     """
     a = [1.0]
     for frequency, width in peaks:
@@ -370,8 +369,31 @@ def hiss(energies, peaks):
             (x - last * y) / (1 - last * last)
             for x, y in zip(a[:-1], reversed(a[1:]))
         ]
-    index = [nearest(K_TABLES[i], k[i] * 512) for i in range(4)]
+    k += [0.0] * (10 - len(k))
+    return [nearest(table, value * 512) for table, value in zip(K_TABLES, k)]
+
+
+def hiss(energies, peaks):
+    """Return the data of a noise, without a recording.
+
+    The energies are indexes of ENERGY, one per 25 ms. Two peaks at most.
+    """
+    index = resonances(peaks)[:4]
     return pack([(ENERGY[energy], 0, index) for energy in energies], 1)
+
+
+def tune(notes, peaks):
+    """Return the data of a melody, without a recording.
+
+    The notes are (energy index, frequency) pairs, one per 25 ms. The chip
+    reaches 533 Hz, and the higher the note, the fewer pitches it has.
+    """
+    index = resonances(peaks)
+    frames = [
+        (ENERGY[energy], 1 + nearest(PITCH[1:], RATE / frequency), index)
+        for energy, frequency in notes
+    ]
+    return pack(frames, 1)
 
 
 def read_wav(path):

@@ -54,6 +54,8 @@ V_PUFF    = $D0            ; -48
 V_SIDE    = 36
 V_DRAFT   = 24
 LEVELS    = 3
+DOOR_TOP  = 64             ; side doorways, as drawn by CmdEdges
+DOOR_END  = 180
 SETTLE    = 50             ; frames on a surface before rooting
 GROWTIME  = 160            ; work units per row that the plant grows
 FRAMEROWS = 255            ; work units per frame, sets the game speed
@@ -404,7 +406,15 @@ keytab:         .byte $6B,K_LEFT, $74,K_RIGHT, $75,K_UP, $72,K_DOWN
 ; what is being said, and FeedSpeech starts the phrase once that has ended.
 Say:            STB next_phrase JPA speech_cut_short
 
-; The sound of a puff, but never instead of a phrase
+; The sound of a mote. It may follow a puff, but never replaces a phrase
+SayMote:        LDB next_phrase CPI 0 BEQ .none_waits
+                  CPI SAY_PUFF BCC .rts
+  .none_waits:  JPS speech_is_talking CPI 0 BEQ .say
+                  LDB speaking CPI SAY_PUFF BCC .rts
+  .say:         LDI SAY_MOTE JPA Say
+  .rts:         RTS
+
+; The sound of a puff, only when there is no other
 SayPuff:        LDB next_phrase CPI 0 BNE .rts
                 JPS speech_is_talking CPI 0 BNE .rts
                 MIB SAY_PUFF,next_phrase
@@ -414,7 +424,7 @@ SayPuff:        LDB next_phrase CPI 0 BNE .rts
 FeedSpeech:     JPS speech_update_buffer
                 LDB next_phrase CPI 0 BEQ .rts
                 JPS speech_is_talking CPI 0 BNE .rts
-                LDB next_phrase LL2 STZ key_index CLB next_phrase
+                LDB next_phrase STB speaking LL2 STZ key_index CLB next_phrase
                 LZB key_index,phrase_table+2 PHS LZB key_index,phrase_table+3 PHS   ; end
                 LZB key_index,phrase_table PHS LZB key_index,phrase_table+1 PHS     ; start
                 JPS speech_start PLS2 PLS2
@@ -603,9 +613,12 @@ LoseSeed:       CLB dead DEB lives MIB 1,hud
   .full:        MIB 60,grace CLB settle CLB puffing
                 JPA PlayerBox
 
-; Leaving through an open side loads the next room. A closed side has to be
-; checked for: the walls are thin, and the edge is reached before they are.
+; Leaving through an open side loads the next room. The walls have to be
+; checked for, because the edge is reached before they are: a closed side, and
+; the part of an open one above and below its doorway.
 CheckExits:     LDB dead CPI 0 BNE .rts
+                LDZ hitbox_top CPI DOOR_TOP BCC .vert
+                LDZ hitbox_bottom CPI DOOR_END BCS .vert
                 LDZ player_pixel_x+1 CPI 2 BCS .left        ; moved past 0
                 CPI 0 BNE .far
                   CIZ 3,player_pixel_x BCS .vert
@@ -915,8 +928,9 @@ UpdateMote:     JPS TouchObj BNE .take
                 INB nmotes
 #ifdef SPEECH_ENABLED
                 LDB nmotes CPB motes_needed BNE .not_ready
-                  LDI SAY_BED_READY JAS Say
-  .not_ready:
+                  LDI SAY_BED_READY JAS Say JPA .said
+  .not_ready:   JPS SayMote
+  .said:
 #endif
                 INB puffs INB puffs
                 LDB puffs CPB puffs_max BCC .puffs_ok MBB puffs_max,puffs
@@ -1143,6 +1157,7 @@ entry_vy:           .byte 0
 visited:            .fill 12,0
 #ifdef SPEECH_ENABLED
 next_phrase:        .byte 0          ; SAY_ number of the waiting phrase, 0 = none
+speaking:           .byte 0          ; SAY_ number of the last one that started
 #endif
 
 #include "joysticklib.min64x4"

@@ -24,8 +24,8 @@ import lpc
 TARGET = "src/speech.min64x4"
 # name, text, slowness. The parts of a text between | are recorded one by one
 # and joined with a pause, because the voice speaks short texts more clearly.
-# Without one, "seed is" sounds like "seeds" and "game is" like "games". The
-# speech data in use has these two joined by hand, with a shorter pause.
+# Without one, "game is" sounds like "games". The speech data in use has that
+# one joined by hand, with a shorter pause.
 PHRASES = (
     ("title", "Welcome to Drift Seed.", 1.3),
     ("level1", "Level one.|The greenhouse.", 1.6),
@@ -34,13 +34,27 @@ PHRASES = (
     ("rooted", "Your seed takes root.", 1.45),
     ("bed_ready", "The bed is ready.", 1.3),
     ("bed_needs", "The bed needs more light.", 1.1),
-    ("lost", "One seed|is lost.", 1.3),
     ("over", "The game|is over.", 1.3),
     ("won", "From one seed,|The garden blooms.", 1.4),
 )
 # The puff is not a recording but a hiss like "shh": its loudness (0-14) every
 # 25 ms, and the peaks of its spectrum. Louder than 14 is not possible.
 PUFF = lpc.hiss((5, 8, 8, 7, 6, 5, 4, 2, 1), ((2300, 500), (3200, 700)))
+# Three rising notes for a mote: (loudness, frequency) every 25 ms.
+MOTE = lpc.tune(
+    ((9, 333), (9, 333), (9, 421), (9, 421), (9, 500), (9, 500))
+    + ((8, 500), (7, 500), (6, 500), (4, 500)),
+    ((1000, 250), (2000, 300)),
+)
+# Falling notes for a lost seed; the last one sinks and fades.
+LOST = lpc.tune(
+    ((7, 421),) * 4
+    + ((7, 333),) * 4
+    + ((7, 250), (7, 250), (7, 242), (7, 235), (6, 222), (6, 211))
+    + ((5, 200), (5, 190), (4, 178), (4, 167), (3, 154), (1, 143)),
+    ((700, 250), (1500, 300)),
+)
+SOUND_EFFECTS = {"puff": PUFF, "mote": MOTE, "lost": LOST}
 PAUSE = 0.2  # seconds between parts
 # Words the voice does not say well, as phonemes. No two takes are the same,
 # so listen to a new one before using it.
@@ -78,10 +92,11 @@ def main():
     old = lpc.read_phrases(TARGET) if names else {}
     os.makedirs(folder, exist_ok=True)
     numbers, table, data = [], [], []
-    phrases = PHRASES + (("puff", "(a puff of air)", 0),)
+    # the game expects the sound effects after the phrases, puff first
+    phrases = PHRASES + tuple((name, name, 0) for name in SOUND_EFFECTS)
     for number, (name, text, slowness) in enumerate(phrases, 1):
-        if name == "puff":
-            speech = PUFF
+        if name in SOUND_EFFECTS:
+            speech = SOUND_EFFECTS[name]
         elif name in names or not names:
             path = os.path.join(folder, name + ".wav")
             if not os.path.exists(path):

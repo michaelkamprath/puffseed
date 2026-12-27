@@ -48,9 +48,9 @@ CHECKS = keyboard key_bytes pause escape_quits gameover hud difficulty levels wa
 # The bot does not win every game. These are games it wins, to show that the
 # levels can be finished. Speech changes the timing, so it needs other seeds.
 GAMES = 0-1 1-1 1-2 2-1
-GAMES_SPEECH = 0-3 1-1 1-4 2-4
+GAMES_SPEECH = 0-3 1-1 1-4 2-5
 TESTS = $(CHECKS:%=check-%) $(GAMES:%=play-%)
-TESTS_SPEECH = $(CHECKS:%=check-%) check-speech check-puff $(GAMES_SPEECH:%=play-%)
+TESTS_SPEECH = $(CHECKS:%=check-%) check-speech check-puff check-mote_sound $(GAMES_SPEECH:%=play-%)
 test: test-original test-redux test-original-speech test-redux-speech
 test-original: build/driftseed.hex build/driftseed.sym emu
 	@MACHINE=original $(MAKE) --no-print-directory -j 10 $(TESTS)
