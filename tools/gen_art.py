@@ -173,6 +173,21 @@ for n in (0, 1):
     emit(f"s_beetr{n}", c)
     emit(f"s_beetl{n}", c.flip())
 
+# ---- moth ----
+for n in (0, 1):
+    c = Canvas(24, 14)
+    for s in (-1, 1):
+        if n:
+            c.ell(11.5 + s * 4, 4.5, 3, 4.5, half)
+            c.ell(11.5 + s * 3.5, 10, 2.5, 2.5)
+        else:
+            c.ell(11.5 + s * 6.5, 5.5, 5, 4, half)
+            c.ell(11.5 + s * 5, 10, 3.5, 2.8)
+            c.dot(11.5 + s * 7, 5)
+        c.line(11.5 + s * 0.5, 3, 11.5 + s * 3.5, 0)
+    c.ell(11.5, 7.5, 1.5, 5, solid)
+    emit(f"s_moth{n}", c)
+
 # ---- spider, drip, sun mote, cog ----
 for n in (0, 1):
     c = Canvas(24, 16)
@@ -290,6 +305,19 @@ c.frame(5, 14, 13, 13, 0)
 c.ell(11, 21, 3, 5, solid)
 c.frame(3, 27, 17, 3, 1)
 emit("p_lamp", c)
+# telescope on a tripod
+c = Canvas(40, 32)
+for i in range(-3, 4):
+    c.line(7 - i * 0.5, 20 + i, 31 - i * 0.5, 7 + i, 1 if abs(i) == 3 else 0)
+for x, y, r in ((7, 20, 3), (19, 13.5, 4), (32, 6.5, 5)):
+    c.line(x - r * 0.5, y - r, x + r * 0.5, y + r)
+    c.line(x - r * 0.5 + 1, y - r, x + r * 0.5 + 1, y + r)
+c.line(7, 20, 2, 23)
+c.line(20, 18, 20, 31)
+c.line(20, 18, 11, 31)
+c.line(20, 18, 29, 31)
+c.line(15, 26, 25, 26)
+emit("p_scope", c)
 # moon
 c = Canvas(40, 40)
 c.ell(
@@ -419,6 +447,17 @@ for i in range(6):
 c.dot(36, 3)
 c.dot(36, 28)
 emit_tile("t_clock", c)
+# star chart: a brass ring and a constellation
+c = Canvas(40, 32)
+for i in range(20):
+    a = math.radians(i * 18)
+    c.dot(13 + math.cos(a) * 11, 15 + math.sin(a) * 11)
+for x, y in ((28, 4), (35, 11), (31, 20), (37, 28), (13, 15)):
+    c.line(x - 1, y, x + 1, y)
+    c.line(x, y - 1, x, y + 1)
+for x, y in ((31, 7), (34, 14), (33, 17), (33, 23), (35, 26)):
+    c.dot(x, y)
+emit_tile("t_chart", c)
 
 # ---- font (5x7 in 8x8 cells) ----
 FONT = {

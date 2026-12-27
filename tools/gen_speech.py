@@ -28,12 +28,11 @@ TARGET = "src/speech.min64x4"
 # one joined by hand, with a shorter pause.
 PHRASES = (
     ("title", "Welcome to Drift Seed.", 1.3),
-    ("level1", "Level one.|The greenhouse.", 1.6),
-    ("level2", "Level two.|The water works.", 1.4),
-    ("level3", "Level three. The clock tower.", 1.3),
+    ("level1", "The greenhouse level.", 1.35),
+    ("level2", "The water works level.", 1.2),
+    ("level3", "The clock tower level.", 1.35),
+    ("level4", "The observatory level.", 1.2),
     ("rooted", "Your seed takes root.", 1.45),
-    ("bed_ready", "The bed is ready.", 1.3),
-    ("bed_needs", "The bed needs more light.", 1.1),
     ("over", "The game|is over.", 1.3),
     ("won", "From one seed,|The garden blooms.", 1.4),
 )
@@ -54,7 +53,29 @@ LOST = lpc.tune(
     + ((5, 200), (5, 190), (4, 178), (4, 167), (3, 154), (1, 143)),
     ((700, 250), (1500, 300)),
 )
-SOUND_EFFECTS = {"puff": PUFF, "mote": MOTE, "lost": LOST}
+# A fanfare when enough motes are collected for the bed: up, back and up.
+BED_READY = lpc.tune(
+    ((9, 250),) * 3
+    + ((9, 333),) * 3
+    + ((9, 421),) * 3
+    + ((9, 333),) * 3
+    + ((9, 500),) * 5
+    + ((8, 500), (7, 500), (6, 500), (4, 500), (2, 500)),
+    ((1000, 250), (2000, 300)),
+)
+# Two low notes, like "uh-uh", when the bed needs more motes.
+BED_NEEDS = lpc.tune(
+    ((7, 182),) * 4 + ((0, 182),) * 2 + ((7, 136),) * 7 + ((5, 136), (3, 136)),
+    ((600, 250), (1300, 300)),
+)
+# Those before the puff are as important as a phrase, see SayMote in the game.
+SOUND_EFFECTS = {
+    "bed_ready": BED_READY,
+    "bed_needs": BED_NEEDS,
+    "lost": LOST,
+    "puff": PUFF,
+    "mote": MOTE,
+}
 PAUSE = 0.2  # seconds between parts
 # Words the voice does not say well, as phonemes. No two takes are the same,
 # so listen to a new one before using it.
@@ -92,7 +113,7 @@ def main():
     old = lpc.read_phrases(TARGET) if names else {}
     os.makedirs(folder, exist_ok=True)
     numbers, table, data = [], [], []
-    # the game expects the sound effects after the phrases, puff first
+    # the game expects the puff and the mote last
     phrases = PHRASES + tuple((name, name, 0) for name in SOUND_EFFECTS)
     for number, (name, text, slowness) in enumerate(phrases, 1):
         if name in SOUND_EFFECTS:

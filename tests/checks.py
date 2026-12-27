@@ -199,7 +199,7 @@ def check_difficulty():
 def check_levels():
     """Winning a level must open the next one, and the last the title."""
     script = START + [poke("lives", 2)]
-    for _ in range(2):
+    for _ in range(3):
         script += [
             poke("won", 1),
             "+36000000 joy 10",  # after the plant has grown
@@ -213,11 +213,12 @@ def check_levels():
     script += [poke("won", 1), peek("hiscore", 2, 20000000)]
     script += [peek("score", 2), "+1 quit"]
     values, end = run(script)
-    second, third = values[1:6], values[6:11]
+    second, third, fourth = values[1:6], values[6:11], values[11:16]
     passed = (
         second == [[1], [0], [14], [0], [3]]
         and third == [[2], [9], [16], [0], [4]]
-        and values[11] == values[12] != [0, 0]
+        and fourth == [[3], [11], [18], [0], [4]]
+        and values[16] == values[17] != [0, 0]
     )
     return passed, (values, end)
 
@@ -278,7 +279,7 @@ def check_speech():
     script += [poke("dead", 1), poke("dead", 1, delay=second * 2)]
     script += [poke("lives", 1), f"+{second * 4} peek 0 1"] + fire
     script += [f"+{second} peek 0 1"] + fire + hover
-    for _ in range(3):
+    for _ in range(4):
         script += [poke("won", 1), f"+{second * 5} peek 0 1"] + fire + hover
     script += [f"+{second} speech", peek("keys_held"), "+1 quit"]
     result = subprocess.run(
@@ -302,6 +303,8 @@ def check_speech():
         ("level2", "end"),
         ("rooted", "end"),
         ("level3", "end"),
+        ("rooted", "end"),
+        ("level4", "end"),
         ("won", "end"),
         ("title", "end"),
     ]
@@ -376,16 +379,54 @@ def check_mote_sound():
         ("puff", "end"),
         ("mote", "end"),
         ("bed_ready", "end"),
+        ("mote", "end"),  # the tune is over by then
     ]
     good = good and not missed and lines[-3].endswith(": 0d")
     return good, (spoken, missed, lines[-3], lines[-1])
+
+
+def check_moth():
+    """The moth must follow the seed, flee from a puff and fly home."""
+    # room 10 of level 4, with the seed held still at (170, 120)
+    script = START + [poke("level", 3)]
+    script += place(9, 0x170, 92, 16) + ["+9000000 peek 0 1"]
+
+    def hold(frames, **values):
+        lines = []
+        for _ in range(frames):
+            lines += place(None, 170, 120, 0) + [poke("settle", 0)]
+            lines += [poke(name, v) for name, v in values.items()]
+            lines += ["+170000 peek 3c00 256"]
+        return lines
+
+    script += hold(90, grace=0) + hold(20, grace=0, puffing=5)
+    script += hold(130, grace=60)
+    values, _ = run(script + [peek("roomno"), "+1 quit"])
+
+    def moth(objects):
+        entries = [objects[i: i + 16] for i in range(0, 256, 16)]
+        entry = next(entry for entry in entries if entry[0] == 7)
+        return word(entry[1:3]), entry[3]
+
+    seen = [moth(value) for value in values[-241:-1]]
+    start, followed, fled, home = seen[0], seen[89], seen[109], seen[239]
+    passed = (
+        values[-1] == [10]
+        and followed[0] > start[0] + 30
+        and followed[1] > start[1] + 30
+        and fled[0] < followed[0] - 10
+        and fled[1] < followed[1] - 10
+        and abs(home[0] - 64) < 8
+        and abs(home[1] - 40) < 14
+    )
+    return passed, (start, followed, fled, home)
 
 
 def check_walls(level):
     """The seed must leave a room through its openings, and only those."""
     with open("src/rooms.min64x4") as file:
         source = file.read()
-    prefix = ("room", "water", "tower")[level]
+    prefix = ("room", "water", "tower", "obs")[level]
     # a doorway is open from y 64 to 179, a shaft from x 152 to 247
     beside_door = (24, 32, 40, 48, 56, 164, 172, 180, 188, 196, 204)
     beside_shaft = (6, 40, 80, 120, 136, 240, 256, 280, 320, 360)
@@ -499,6 +540,7 @@ CHECKS = {
     "hud": check_hud,
     "difficulty": check_difficulty,
     "levels": check_levels,
+    "moth": check_moth,
     "key_bytes": check_key_bytes,
     "speech": check_speech,
     "puff": check_puff,
@@ -506,9 +548,11 @@ CHECKS = {
     "walls1": lambda: check_walls(0),
     "walls2": lambda: check_walls(1),
     "walls3": lambda: check_walls(2),
+    "walls4": lambda: check_walls(3),
     "clean_screen1": lambda: check_clean_screen(0),
     "clean_screen2": lambda: check_clean_screen(1),
     "clean_screen3": lambda: check_clean_screen(2),
+    "clean_screen4": lambda: check_clean_screen(3),
 }
 
 

@@ -53,7 +53,7 @@ V_RISE    = $DE            ; -34
 V_PUFF    = $D0            ; -48
 V_SIDE    = 36
 V_DRAFT   = 24
-LEVELS    = 3
+LEVELS    = 4
 DOOR_TOP  = 64             ; side doorways, as drawn by CmdEdges
 DOOR_END  = 180
 SETTLE    = 50             ; frames on a surface before rooting
@@ -408,7 +408,8 @@ keytab:         .byte $6B,K_LEFT, $74,K_RIGHT, $75,K_UP, $72,K_DOWN
 ; what is being said, and FeedSpeech starts the phrase once that has ended.
 Say:            STB next_phrase JPA speech_cut_short
 
-; The sound of a mote. It may follow a puff, but never replaces a phrase
+; The sound of a mote. It may follow a puff, but never replaces a phrase or one
+; of the tunes numbered before the puff
 SayMote:        LDB next_phrase CPI 0 BEQ .none_waits
                   CPI SAY_PUFF BCC .rts
   .none_waits:  JPS speech_is_talking CPI 0 BEQ .say
@@ -671,6 +672,7 @@ C_SPIDER  = 12             ; column, top y, bottom y
 C_DRIP    = 13             ; column, top y, bottom y
 C_COG     = 14             ; column, y
 C_BED     = 15             ; column, y
+C_MOTH    = 16             ; column, y of its perch
 
 RunRoom:        JPS PollKey
                 LDT room_ptr STZ command INV room_ptr
@@ -683,9 +685,10 @@ RunRoom:        JPS PollKey
                 JPA RunRoom
   .call:        LDZ command LL1 JAR cmdtable
   .rts:         RTS
-argcount:       .byte 0,1,1,5,5,3,3,3,3,5,3,3,3,3,2,2
+argcount:       .byte 0,1,1,5,5,3,3,3,3,5,3,3,3,3,2,2,2
 cmdtable:       .2byte CmdBack,CmdBack,CmdEdges,CmdBlock,CmdFill,CmdPic,CmdThorn,CmdHang
                 .2byte CmdSteam,CmdDraft,CmdMote,CmdBeetle,CmdSpider,CmdDrip,CmdCog,CmdBed
+                .2byte CmdMoth
 
 ; background address of column arg1, row "row" -> background_ptr
 BgAddr:         LZP row,BYTE1(tab_blo) ADZ arg1 STZ background_ptr
@@ -704,7 +707,7 @@ CmdBack:        LDZ arg0 LL1 STZ index
                 LDI 5 AD.Z arg1 CPI 50 BCC .across
                 LDI 32 AD.Z arg2 CPI 240 BCC .down
                 RTS
-tiletab:        .2byte t_pane,t_brick,t_sky,t_pipe,t_clock
+tiletab:        .2byte t_pane,t_brick,t_sky,t_pipe,t_clock,t_chart
 
 CmdPic:         LDZ arg0 LL1 STZ index
                 LZB index,pictab STZ gfx_ptr INZ index LZB index,pictab STZ gfx_ptr+1
@@ -720,7 +723,7 @@ DrawRows:       MZZ arg2,row
                 LDZ row ANI 3 CPI 0 BNE .nokey JPS PollKey
   .nokey:       INZ row DEZ rows_left BNE .row
                 JPA PollKey
-pictab:         .2byte p_fern,p_can,p_lamp,p_moon,p_web,p_vine,p_logo,p_bed
+pictab:         .2byte p_fern,p_can,p_lamp,p_moon,p_web,p_vine,p_logo,p_bed,p_scope
 
 CmdBlock:       MIZ Z_SOLID,zone_type JPS ZoneFromArgs
 CmdFill:        LDZ arg0 LL3 STZ fill_pattern
@@ -838,6 +841,10 @@ CmdDrip:        MZZ arg1,object_min MZZ arg2,object_max JPS ColX MZZ arg1,object
 CmdCog:         JPS ColX MZZ arg1,object_y
                 MIZ 6,object_type MIZ 15,object_half_width MIZ 31,object_height JPA NewObject
 
+; its limits hold the perch: x/2, y
+CmdMoth:        JPS ColX MZZ arg1,object_y MZZ arg1,object_max LDZ arg0 LL2 STZ object_min
+                MIZ 7,object_type MIZ 11,object_half_width MIZ 13,object_height JPA NewObject
+
 CmdBed:         MZB arg0,bed_column MZZ arg1,arg2 MZZ arg0,arg1 MIV p_bed,gfx_ptr JPS DrawPic
                 LDZ arg1 LL2 STZ zone_left ADI 31 STZ zone_right
                 LDZ arg2 ADI 2 STZ zone_top ADI 6 STZ zone_bottom
@@ -876,6 +883,7 @@ RunObjects:     LDB nobj CPI 0 BEQ .rts
   .call:        INZ object_clock LDZ object_type LL1 JAR objtable
 ObjPtr:         LDZ object_index LL4 STZ object_ptr MIZ BYTE1(OBJS),object_ptr+1 RTS
 objtable:       .2byte DrawObj,UpdateSteam,UpdateMote,UpdateBeetle,UpdateSpider,UpdateDrip,UpdateCog
+                .2byte UpdateMoth
 
 ; DrawObj draws the object with sprite gfx_ptr
 DrawObj:        MVV object_x,sprite_x MZZ object_y,sprite_y MZZ object_old_column,old_column
@@ -979,6 +987,34 @@ UpdateCog:      LDZ object_clock ANI 3 CPI 0 BNE .same
                 JPS DrawObj
   .same:        JPA HurtObj
 cogtab:         .2byte s_cog0,s_cog1,s_cog2
+
+; The moth flies slowly towards the seed. A puff close to it blows it away, and
+; while the seed is protected it returns to its perch.
+; value, count = where it wants to be (x/2, y), temp = its speed
+UpdateMoth:     MZZ object_min,value MZZ object_max,count MIZ 3,temp
+                LDB grace CPI 0 BNE .move
+                LDZ hitbox_left SUI 3 STZ value MZZ player_pixel_y,count
+                CLZ temp                             ; 3 pixels every 4 frames
+                LDZ object_clock ANI 3 CPI 0 BEQ .slow INZ temp
+  .slow:        LDB puffing CPI 0 BEQ .move
+                JPS HalfOf SUZ value ADI 40 CPI 80 BCS .move
+                LDZ object_y SUZ count ADI 48 CPI 96 BCS .move
+                  MIZ 3,temp                         ; to the far corner
+                  JPS HalfOf CPZ value BCS .flee_right MIZ 8,value JPA .flee_vertical
+  .flee_right:    MIZ 176,value
+  .flee_vertical: LDZ object_y CPZ count BCS .flee_down MIZ 30,count JPA .move
+  .flee_down:     MIZ 196,count
+  .move:        JPS HalfOf CPZ value BEQ .vertical BCS .left
+                  LDZ temp ADV object_x JPA .vertical
+  .left:          LDZ temp SUV object_x
+  .vertical:    LDZ object_y CPZ count BEQ .flutter BCS .up
+                  LDZ temp AD.Z object_y JPA .flutter
+  .up:            LDZ temp SU.Z object_y
+  .flutter:     LDZ object_clock ANI 8 CPI 0 BNE .rise
+                  INZ object_y JPA .wings
+  .rise:        CIZ 25,object_y BCC .wings DEZ object_y
+  .wings:       MIV s_moth0,gfx_ptr LDZ object_clock ANI 4 CPI 0 BEQ .draw MIV s_moth1,gfx_ptr
+  .draw:        JPS DrawObj JPA HurtObj
 
 ; ------------------------------------------------------------------
 ; Drawing

@@ -13,7 +13,7 @@ Driftseed is heavily inspired by John Calhoun's classic Macintosh game Glider, w
 | Down or S | down | fold and dive |
 | P / Esc | | pause / title screen, then back to MinOS |
 
-Thorns, beetles, spiders, water drops and cogs cost a seed. So does resting on a surface for more than about a second, because the seed takes root there. The joystick adapter at `$FE70` is optional and detected at start.
+Thorns, beetles, spiders, water drops, cogs and moths cost a seed. A moth flies after the light you carry, but a puff close to it blows it away. So does resting on a surface for more than about a second, because the seed takes root there. The joystick adapter at `$FE70` is optional and detected at start.
 
 ## Levels and difficulty
 
@@ -24,6 +24,7 @@ Each level has 12 rooms and 18 motes. Finishing one refills your puffs and gives
 | 1, the greenhouse | 12 | up from the cellar to the roof |
 | 2, the waterworks | 14 | down from the roof to the cellar; faster beetles and spiders |
 | 3, the clock tower | 16 | a maze with dead ends; faster still |
+| 4, the observatory | 18 | a longer maze, every mote is needed; moths |
 
 Choose the difficulty on the title screen with left and right. It sets how many puffs the seed can store: 8 on easy, 6 on normal, 4 on hard.
 
@@ -47,7 +48,7 @@ Both are built from the same source. `src/machine.min64x4` maps the instructions
 
 | Memory | Use |
 |---|---|
-| `$8000-$D8FF` | code, rooms, graphics, lookup tables (22 KB; `$D900-$EFFF` is free) |
+| `$8000-$DEFF` | code, rooms, graphics, lookup tables (24 KB; `$DF00-$EFFF` is free) |
 | `$1000-$3E1F` | clean playfield copy, objects, collision zones, mote flags |
 | `$00-$3D` | zero page variables, within `ZERO_PAGE_APPS` |
 
@@ -59,15 +60,15 @@ Both are built from the same source. `src/machine.min64x4` maps the instructions
 
 ## Speech
 
-With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-expansion-cards/tree/main/speech-synthesizer) at `$FEC0`, the game can announce the levels and what happens to your seed, each puff makes a soft hiss, each mote a short chime, and a lost seed a falling one. This is a separate build, made by defining the symbol `SPEECH_ENABLED` (`-D SPEECH_ENABLED`, which `make speech` does). It needs the card: without one it can wait forever for an answer. The normal build contains no speech code or data, and never touches the card.
+With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-expansion-cards/tree/main/speech-synthesizer) at `$FEC0`, the game can announce the levels and what happens to your seed, each puff makes a soft hiss, each mote a short chime, and a lost seed a falling one. A fanfare tells that the bed is ready, two low notes that it needs more motes. This is a separate build, made by defining the symbol `SPEECH_ENABLED` (`-D SPEECH_ENABLED`, which `make speech` does). It needs the card: without one it can wait forever for an answer. The normal build contains no speech code or data, and never touches the card.
 
 - `src/speechlib.min64x4` - the card's library, copied from minimal-64x4-expansion-cards. Its changes are listed at the top.
 - `src/speech.min64x4` - the phrases as TMS5220 data (3 KB), written by `tools/gen_speech.py`. The build does not need that script or its requirements.
-- `tools/gen_speech.py` - speaks the phrases with [Piper](https://github.com/OHF-Voice/piper1-gpl) and converts them. To use another voice or your own recordings, put WAV files in its folder; see the top of the script. The sound effects are made there too, from lists of loudness and pitch (`PUFF`, `MOTE` and `LOST`). The script can also redo single phrases and leave the others as they are.
+- `tools/gen_speech.py` - speaks the phrases with [Piper](https://github.com/OHF-Voice/piper1-gpl) and converts them. To use another voice or your own recordings, put WAV files in its folder; see the top of the script. The sound effects are made there too, from lists of loudness and pitch (`PUFF`, `MOTE`, `LOST`, `BED_READY` and `BED_NEEDS`). The script can also redo single phrases and leave the others as they are.
 - `make speech-preview` - writes WAV files of how the card will say each phrase to `build/speech-preview`.
 - `tools/lpc.py` - converts any WAV file to TMS5220 data, and back to a WAV file that sounds like the card.
 
-The speech version uses `$8000-$E985`, and 5 bytes of `ZERO_PAGE_LIBS`.
+The speech version uses `$8000-$EC70`, and 5 bytes of `ZERO_PAGE_LIBS`.
 
 ## Tests
 

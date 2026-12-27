@@ -18,6 +18,13 @@
 ;    |              |
 ;    8 -- 9   10 --11
 ;
+; Level 4, the observatory: a longer maze from room 11 to the bed in 0.
+;    0 -- 1 -- 2 -- 3
+;                   |
+;    4 -- 5    6 -- 7
+;    |    |    |
+;    8    9 --10 --11
+;
 ; Shafts are always at columns 19..30. Steam in a shaft lets the seed
 ; go back up. Each level has motes 0 to 17.
 ; Side doors are open from y 64 to 179. Columns are 8 pixels wide.
@@ -28,6 +35,7 @@ BRICK = 1
 SKY = 2
 PIPE = 3
 CLOCK = 4
+CHART = 5
 P_FERN = 0
 P_CAN = 1
 P_LAMP = 2
@@ -35,6 +43,7 @@ P_MOON = 3
 P_WEB = 4
 P_VINE = 5
 P_LOGO = 6
+P_SCOPE = 8                                                     ; 7 is the bed
 
 room_table: .2byte room0,room1,room2,room3,room4,room5,room6,room7
             .2byte room8,room9,room10,room11
@@ -42,15 +51,18 @@ room_table: .2byte room0,room1,room2,room3,room4,room5,room6,room7
             .2byte water8,water9,water10,water11
             .2byte tower0,tower1,tower2,tower3,tower4,tower5,tower6,tower7
             .2byte tower8,tower9,tower10,tower11
+            .2byte obs0,obs1,obs2,obs3,obs4,obs5,obs6,obs7
+            .2byte obs8,obs9,obs10,obs11
 
-level_rooms: .byte 0,12,24                                      ; first entry in room_table
-level_start: .byte 8,0,9                                        ; first room
-level_motes: .byte 12,14,16                                     ; motes needed, of 18
-level_beetles: .byte 2,3,4                                      ; speeds in pixels per frame
-level_spiders: .byte 1,2,3
-level_names: .2byte 0,name_water,name_tower
+level_rooms: .byte 0,12,24,36                                   ; first entry in room_table
+level_start: .byte 8,0,9,11                                     ; first room
+level_motes: .byte 12,14,16,18                                  ; motes needed, of 18
+level_beetles: .byte 2,3,4,5                                    ; speeds in pixels per frame
+level_spiders: .byte 1,2,3,3
+level_names: .2byte 0,name_water,name_tower,name_obs
 name_water: .cstr " NEXT: LEVEL 2, THE WATERWORKS "
 name_tower: .cstr " NEXT: LEVEL 3, THE CLOCK TOWER "
+name_obs:   .cstr " NEXT: LEVEL 4, THE OBSERVATORY "
 
 room_title: .byte C_BACK,SKY, C_PIC,P_LOGO,8,34, C_PIC,P_MOON,44,20
             .byte C_FILL,2,0,228,50,12, C_FILL,4,0,228,50,1
@@ -259,4 +271,50 @@ tower10:    .byte C_BACK,BRICK, C_EDGES,2                       ; the key
 tower3:     .byte C_BACK,SKY, C_EDGES,8                         ; the lantern room
             .byte C_STEAM,23,50,239, C_SPIDER,15,30,140, C_COG,32,90
             .byte C_THORN,33,212,4, C_DRIP,44,24,220, C_PIC,P_MOON,40,30
+            .byte C_BED,4,204, C_END
+
+; ==== level 4, the observatory ====
+obs11:      .byte C_BACK,BRICK, C_EDGES,1                       ; the archive
+            .byte C_STEAM,10,80,227, C_BLOCK,7,20,150,3,78, C_STEAM,30,60,227
+            .byte C_THORN,36,212,4, C_BEETLE,138,176,130, C_PIC,P_WEB,1,24
+            .byte C_MOTE,0,172,48, C_MOTE,1,96,196, C_END
+obs10:      .byte C_BACK,BRICK, C_EDGES,1+2+4                   ; the first moth
+            .byte C_STEAM,23,24,227, C_MOTH,8,40, C_PIC,P_LAMP,10,24
+            .byte C_THORN,6,212,4, C_THORN,34,212,4, C_MOTE,2,40,150, C_END
+obs9:       .byte C_BACK,BRICK, C_EDGES,2+4                     ; the drive room
+            .byte C_STEAM,23,24,227, C_COG,36,40, C_SPIDER,14,30,90
+            .byte C_BLOCK,0,1,156,10,8, C_THORN,32,212,2, C_MOTE,3,24,132
+            .byte C_MOTE,4,20,196, C_END
+obs5:       .byte C_BACK,CHART, C_EDGES,1+8                     ; the map room
+            .byte C_STEAM,23,80,239, C_BEETLE,120,176,60, C_BLOCK,0,36,140,13,8
+            .byte C_THORN,32,212,2, C_PIC,P_VINE,6,24, C_MOTE,5,176,116
+            .byte C_MOTE,6,174,200, C_END
+obs4:       .byte C_BACK,CHART, C_EDGES,2+8                     ; the eyepiece
+            .byte C_STEAM,23,60,239, C_STEAM,6,70,227, C_MOTH,40,40
+            .byte C_DRIP,15,24,220, C_THORN,34,212,5, C_MOTE,7,30,60, C_END
+obs8:       .byte C_BACK,BRICK, C_EDGES,4                       ; the lens store
+            .byte C_STEAM,23,24,227, C_SPIDER,8,30,130, C_BLOCK,1,35,120,2,108
+            .byte C_THORN,35,104,1, C_STEAM,42,60,227, C_MOTE,8,180,196
+            .byte C_MOTE,9,20,196, C_END
+obs6:       .byte C_BACK,CHART, C_EDGES,2+8                     ; the orrery
+            .byte C_STEAM,23,50,239, C_COG,8,120, C_COG,38,150, C_STEAM,2,60,227
+            .byte C_MOTE,10,40,56, C_MOTE,11,14,190, C_END
+obs7:       .byte C_BACK,CHART, C_EDGES,1+4                     ; the moth's lamp
+            .byte C_STEAM,23,24,227, C_SPIDER,12,30,120, C_MOTH,43,40
+            .byte C_PIC,P_LAMP,45,24, C_BLOCK,0,37,140,12,8, C_THORN,31,212,2
+            .byte C_MOTE,12,178,110, C_MOTE,13,176,200, C_END
+obs3:       .byte C_BACK,SKY, C_EDGES,1+8                       ; the balcony
+            .byte C_STEAM,23,50,239, C_BEETLE,120,176,60, C_BEETLE,120,176,170
+            .byte C_THORN,33,212,5, C_MOTE,14,178,116, C_END
+obs2:       .byte C_BACK,SKY, C_EDGES,1+2                       ; the slit
+            .byte C_STEAM,40,60,227, C_STEAM,8,60,227, C_BLOCK,7,22,24,4,80
+            .byte C_BLOCK,7,22,176,4,52, C_MOTH,12,40, C_THORN,28,212,4
+            .byte C_MOTE,15,60,196, C_END
+obs1:       .byte C_BACK,SKY, C_EDGES,1+2                       ; the turntable
+            .byte C_STEAM,36,60,227, C_STEAM,12,60,227, C_COG,23,28, C_COG,23,160
+            .byte C_THORN,17,212,3, C_PIC,P_MOON,28,30, C_MOTE,16,176,196
+            .byte C_MOTE,17,28,50, C_END
+obs0:       .byte C_BACK,SKY, C_EDGES,2                         ; under the dome
+            .byte C_STEAM,40,60,227, C_SPIDER,30,30,120, C_BLOCK,0,14,104,8,8
+            .byte C_PIC,P_SCOPE,15,72, C_THORN,24,212,4, C_MOTH,8,40
             .byte C_BED,4,204, C_END
