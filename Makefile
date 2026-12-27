@@ -43,12 +43,12 @@ art:
 emu:
 	$(MAKE) -C tools/emu
 
-CHECKS = keyboard key_bytes pause escape_quits gameover hud difficulty levels level_select monster_speed moth jam title_moth walls1 walls2 walls3 walls4 walls5 entrances1 entrances2 entrances3 entrances4 clean_screen1 clean_screen2 clean_screen3 clean_screen4 clean_screen5
+CHECKS = keyboard key_bytes pause escape_quits gameover hud difficulty levels level_select monster_speed moth jam boss title_moth walls1 walls2 walls3 walls4 walls5 entrances1 entrances2 entrances3 entrances4 clean_screen1 clean_screen2 clean_screen3 clean_screen4 clean_screen5
 # complete games: difficulty (0 easy, 1 normal, 2 hard) and the bot's random seed
 # The bot does not win every game. These are games it wins, to show that the
 # levels can be finished. Speech changes the timing, so it needs other seeds.
-GAMES = 0-31 1-37 1-39 2-1-1 2-1-2 2-1-3 2-1-4 2-1-5
-GAMES_SPEECH = 0-2 1-2 1-3 2-1-1 2-3-2 2-1-3 2-2-4 2-1-5
+GAMES = 0-33 1-36 1-43 2-1-1 2-1-2 2-1-3 2-1-4 2-1-5
+GAMES_SPEECH = 0-3 1-12 1-15 2-1-1 2-3-2 2-1-3 2-2-4 2-1-5
 TESTS = $(CHECKS:%=check-%) $(GAMES:%=play-%)
 TESTS_SPEECH = $(CHECKS:%=check-%) check-speech check-puff check-mote_sound $(GAMES_SPEECH:%=play-%)
 test: test-original test-redux test-original-speech test-redux-speech

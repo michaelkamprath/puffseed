@@ -17,6 +17,17 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      # The title screen shows the version, so it has to be the tag
+      - name: Check the version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n 's/^text_version:.*"\(.*\)".*/\1/p' src/puffseed.min64x4)
+          if [ "${version,,}" != "${RELEASE_TAG,,}" ]; then
+            echo "::error::The title shows $version, but the tag is $RELEASE_TAG"
+            exit 1
+          fi
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:

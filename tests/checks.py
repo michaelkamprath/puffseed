@@ -494,6 +494,92 @@ def check_moth():
     return passed, (start, followed, fled, home)
 
 
+def blow(moth, seed, place_of_moth):
+    """Return commands for a puff at the moth, whose object is at an address.
+
+    Seed and moth are held at their places just before the puff.
+    """
+    script = []
+    x, y = place_of_moth
+    for frame in range(12):
+        script += place(None, *seed, 0) + [poke("settle", 0)]
+        if frame < 3:  # the game may be about to overwrite it
+            for i, value in enumerate((x & 255, x >> 8, y)):
+                script += [f"+1 poke {moth + 1 + i:x} {value:x}"]
+        script += [poke("grace", 0), poke("dead", 0), poke("puffing", 5)]
+        script += ["+180000 peek 0 1"]
+    return script
+
+
+# the places of seed and moth to break each cog of level 5; two only on hard
+BOSS_BLOWS = [
+    ((60, 60), (100, 60)),
+    ((320, 60), (280, 60)),
+    ((188, 165), (188, 128)),
+]
+BOSS_BLOWS_HARD = [
+    ((50, 115), (80, 118)),
+    ((325, 115), (295, 118)),
+] + BOSS_BLOWS
+
+
+def check_boss():
+    """Level 5: the moth's start, the number of cogs, and the end."""
+    bad = []
+    for difficulty, blows in ((1, BOSS_BLOWS), (2, BOSS_BLOWS_HARD)):
+        start = ["9000000 joy 00", poke("difficulty", difficulty)]
+        start += ["+400000 key 12"]
+        for code in ("3e", "26", "3e", "2e"):
+            start += [f"+400000 key {code}", f"+400000 key f0 {code}"]
+        start += ["+400000 key f0 12", "+9000000 peek 3c00 256"]
+        objects = run(start + ["+1 quit"])[0][-1]
+        kinds = objects[::16]
+        entry = kinds.index(7) * 16
+        moth = 0x3C00 + entry
+        # the moth is still near the bed, and not at the lights
+        if objects[entry + 3] < 100 or kinds.count(6) != len(blows):
+            bad.append((difficulty, "start", objects[entry + 3], kinds))
+
+        fight = [peek("motes_needed"), "+0 peek 1000 11200"]
+        for seed, place_of_moth in blows:
+            fight += blow(moth, seed, place_of_moth)
+            if seed != blows[-1][0]:
+                for _ in range(20):
+                    fight += place(None, *seed, 0) + [poke("settle", 0)]
+                    fight += [poke("grace", 60), "+400000 peek 0 1"]
+        # the room must be as before, with nothing left of cogs and moths
+        away = []
+        for _ in range(60):
+            away += place(None, 60, 60, 0) + [poke("settle", 0)]
+            away += [poke("grace", 60), "+400000 peek 0 1"]
+        away += ["+0 peek 1000 11200", "+0 peek 3c00 256"]
+        away += [peek("nobj"), peek("nmotes")]
+        values, _ = run(start + fight + away + ["+1 quit"])
+        needed, fresh = values[1:3]
+        cleared, objects, count, broken = values[-4:]
+        kinds = objects[::16][:count[0]]
+        if (
+            needed != [len(blows)]
+            or broken != needed
+            or cleared != fresh
+            or {6, 7, 8} & set(kinds)
+            or kinds.count(1) != 6
+        ):
+            wrong = sum(a != b for a, b in zip(cleared, fresh))
+            bad.append((difficulty, "end", needed, broken, wrong, kinds))
+
+        # a seed that is at the bed already has to wait for that
+        wait = []
+        for _ in range(60):
+            wait += place(None, 188, 186, 0) + [poke("grace", 60)]
+            wait += [peek("won", 1, 400000)]
+        values, _ = run(start + fight + wait + ["+1 quit"])
+        planted = [value[0] for value in values[-60:]]
+        if any(planted[:10]) or not planted[-1]:
+            bad.append((difficulty, "planted", planted))
+    return not bad, bad
+
+
 def jam(level, room, blows):
     """Blow a moth into cogs; return the light, objects and spoken phrases.
 
@@ -507,15 +593,9 @@ def jam(level, room, blows):
     moth = 0x3C00 + objects[::16].index(7) * 16
     speech = "speech" in sym.NAME
     script = enter + [poke("motes_needed", 3)]
-    for seed, (moth_x, moth_y) in blows:
-        for frame in range(12):
-            script += place(None, *seed, 0) + [poke("settle", 0)]
-            if frame < 3:  # the game may be about to overwrite it
-                for i, value in enumerate((moth_x & 255, moth_x >> 8, moth_y)):
-                    script += [f"+1 poke {moth + 1 + i:x} {value:x}"]
-            script += [poke("grace", 0), poke("dead", 0), poke("puffing", 5)]
-            script += ["+180000 peek 0 1"]
-        for _ in range(20):  # wait, protected, until the sound is over
+    for seed, place_of_moth in blows:
+        script += blow(moth, seed, place_of_moth)
+        for _ in range(40):  # wait, protected, until the sound is over
             script += place(None, *seed, 0) + [poke("settle", 0)]
             script += [poke("grace", 60), "+400000 peek 0 1"]
         script += [peek("nmotes"), "+0 peek 3c00 256"]
@@ -551,11 +631,7 @@ def check_jam():
     last = jam(
         4,
         0,
-        [
-            ((60, 60), (100, 60)),
-            ((320, 60), (280, 60)),
-            ((188, 165), (188, 128)),
-        ],
+        BOSS_BLOWS,
     )
     passed = plain == ([0], [(0, 0)], ["jam"] * speech) and last == (
         [1, 2, 3],
@@ -571,15 +647,14 @@ def rooms(level):
 
 
 def check_title_moth():
-    """The moth on the title must keep flying, near the top."""
-    script = ["9000000 joy 00"] + ["+1000000 peek 3c00 256"] * 120
+    """The moth on the title must fly to and fro across the whole top."""
+    script = ["9000000 joy 00"] + ["+1000000 peek 3c00 256"] * 240
     values, _ = run(script + ["+1 quit"])
     index = values[0][::16].index(7)
     track = [(word(v[index * 16 + 1:]), v[index * 16 + 3]) for v in values]
     x, y = zip(*track)
-    passed = max(x) - min(x) > 100 and max(y) - min(y) > 10
-    passed = passed and min(y) >= 20 and max(y) + 14 < 84
-    passed = passed and min(x) > 48 and max(x) + 24 < 340
+    passed = min(x) < 12 and max(x) > 364 and max(y) - min(y) > 10
+    passed = passed and min(y) >= 20 and max(y) + 14 < 70  # above the motes
     return passed, (min(x), max(x), min(y), max(y))
 
 
@@ -612,7 +687,9 @@ def check_walls(level):
         script += [peek("roomno", 1, 9000000)]
         for x, y in wall + [opening]:
             script += place(None, x, y, speed_x)
-            for _ in range(12):
+            for frame in range(15):
+                if frame in (1, 2):  # a move may have undone the first one
+                    script += place(None, x, y, speed_x)
                 # hold the seed at speed, unharmed, for a few frames
                 script += [
                     poke("grace", 60, delay=200000),
@@ -751,6 +828,7 @@ CHECKS = {
     "monster_speed": check_monster_speed,
     "moth": check_moth,
     "jam": check_jam,
+    "boss": check_boss,
     "title_moth": check_title_moth,
     "key_bytes": check_key_bytes,
     "speech": check_speech,

@@ -57,6 +57,8 @@ V_DRAFT   = 24
 LEVELS    = 5
 DOOR_TOP  = 64             ; side doorways, as drawn by CmdEdges
 DOOR_END  = 180
+MOTH_BED_Y = 186           ; where the first moth of the last level appears
+CRASHTIME = 50             ; frames from the last jam until the wreckage is gone
 SETTLE    = 50             ; frames on a surface before rooting
 GROWTIME  = 160            ; work units per row that the plant grows
 FRAMEROWS = 255            ; work units per frame, sets the game speed
@@ -195,9 +197,11 @@ title:          SPINIT
                 LDI SAY_TITLE JAS Say
 #endif
                 JPS ClearScreen
-                CLB nmotes CLB dead MIB 2,beetle_speed MIB 1,spider_speed
+                CLB nmotes CLB dead CLB level MIB 2,beetle_speed MIB 1,spider_speed
                 CLB MOTES+30 CLB MOTES+31             ; the two motes beside the name
                 MIV room_title,room_ptr JPS LoadRoomAt
+                MIV text_author,text_ptr MIZ 1,text_column MIZ 3,row JPS DrawText
+                MIV text_version,text_ptr MIZ 43,text_column MIZ 3,row JPS DrawText
                 MIV text_title1,text_ptr MIZ 8,text_column MIZ 84,row JPS DrawText
                 MIV text_title2,text_ptr MIZ 7,text_column MIZ 104,row JPS DrawText
                 MIV text_title3,text_ptr MIZ 4,text_column MIZ 122,row JPS DrawText
@@ -267,6 +271,10 @@ start_level:    CLB nmotes CLB dead CLB won MBB puffs_max,puffs
                 LZB index,level_motes STB motes_needed
                 LZB index,level_beetles STB beetle_speed
                 LZB index,level_spiders STB spider_speed
+                LDZ index CPI LEVELS-1 BNE .cogs_counted
+                LDB difficulty CPI 2 BNE .cogs_counted
+                  MIB 5,motes_needed                 ; the last level has more cogs on hard
+  .cogs_counted:
 #ifdef SPEECH_ENABLED
                 LDZ index ADI SAY_LEVELS JAS Say
 #endif
@@ -579,12 +587,14 @@ MovePlayer:     JPS PlayerBox JPS CheckZones
   .restok:      RTS
 
 TouchBed:       LDB nmotes CPB motes_needed BCC .more
+                  LDB moth_state CPI 2 BEQ .rts      ; the last cog is still falling
                   MIB 1,won RTS
   .more:        LDB bedmsg CPI 0 BNE .rts
                   MIB 1,bedmsg
 #ifdef SPEECH_ENABLED
                   LDI SAY_BED_NEEDS JAS Say
 #endif
+                  LDB level CPI LEVELS-1 BEQ .rts    ; it would stay there, across the cogs
                   MIV text_bed_needs,text_ptr MIZ 12,text_column MIZ 72,row JPA DrawText
   .rts:         RTS
 
@@ -695,6 +705,7 @@ C_DRIP    = 13             ; column, top y, bottom y
 C_COG     = 14             ; column, y
 C_BED     = 15             ; column, y
 C_MOTH    = 16             ; column, y of its perch
+C_ONLY    = 17             ; difficulty: what follows is only for this one
 
 RunRoom:        JPS PollKey
                 LDT room_ptr STZ command INV room_ptr
@@ -707,10 +718,10 @@ RunRoom:        JPS PollKey
                 JPA RunRoom
   .call:        LDZ command LL1 JAR cmdtable
   .rts:         RTS
-argcount:       .byte 0,1,1,5,5,3,3,3,3,5,3,3,3,3,2,2,2
+argcount:       .byte 0,1,1,5,5,3,3,3,3,5,3,3,3,3,2,2,2,1
 cmdtable:       .2byte CmdBack,CmdBack,CmdEdges,CmdBlock,CmdFill,CmdPic,CmdThorn,CmdHang
                 .2byte CmdSteam,CmdDraft,CmdMote,CmdBeetle,CmdSpider,CmdDrip,CmdCog,CmdBed
-                .2byte CmdMoth
+                .2byte CmdMoth,CmdOnly
 
 ; background address of column arg1, row "row" -> background_ptr
 BgAddr:         LZP row,BYTE1(tab_blo) ADZ arg1 STZ background_ptr
@@ -865,7 +876,15 @@ CmdCog:         JPS ColX MZZ arg1,object_y
 
 ; its limits hold the perch: x/2, y
 CmdMoth:        JPS ColX MZZ arg1,object_y MZZ arg1,object_max LDZ arg0 LL2 STZ object_min
-                MIZ 7,object_type MIZ 11,object_half_width MIZ 13,object_height JPA NewObject
+                LDB level CPI LEVELS-1 BNE .perched
+                LDB nmotes CPI 0 BNE .perched
+                  MIZ MOTH_BED_Y,object_y CLB grace  ; the first one rises from the bed
+  .perched:     MIZ 7,object_type MIZ 11,object_half_width MIZ 13,object_height JPA NewObject
+
+CmdOnly:        LDB difficulty CPZ arg0 BEQ .rts
+                  MIV no_more,room_ptr
+  .rts:         RTS
+no_more:        .byte C_END
 
 CmdBed:         MZB arg0,bed_column MZZ arg1,arg2 MZZ arg0,arg1 MIV p_bed,gfx_ptr JPS DrawPic
                 LDZ arg1 LL2 STZ zone_left ADI 31 STZ zone_right
@@ -1066,6 +1085,7 @@ HalfToBG:       JPS HalfOf LR2 STZ arg1 MZZ object_y,arg2
                 MIZ 4,sprite_width MIZ 16,rows_left JPA DrawRows
 cogtab:         .2byte s_cog0,s_cog1,s_cog2
 
+; In the last level, the first moth rises from the bed.
 ; The moth flies slowly towards the seed. A puff close to it blows it away, and
 ; while the seed is protected it returns to its perch.
 ; value, count = where it wants to be (x/2, y), temp = its speed
@@ -1073,9 +1093,11 @@ cogtab:         .2byte s_cog0,s_cog1,s_cog2
 UpdateMoth:     LDB moth_state CPI 2 BEQ .swallowed
                 CLB moth_state
                 LDZ hitbox_right CPI 0 BNE .playing  ; on the title there is no seed:
-                  MIZ 1,temp MIZ 176,value MIZ 56,count  ; it flies to and fro
-                  CIZ 128,object_clock BCC .rightwards MIZ 8,value
-  .rightwards:    LDZ object_clock ANI 32 CPI 0 BEQ .move MIZ 24,count JPA .move
+                  MIZ 1,temp MIZ 186,value MIZ 44,count  ; it flies from edge to edge
+                  LDZ object_speed CPI 0 BEQ .rightwards MIZ 2,value
+  .rightwards:    JPS HalfOf CPZ value BNE .on_its_way
+                    LDI 1 SUZ object_speed STZ object_speed
+  .on_its_way:    LDZ object_clock ANI 32 CPI 0 BEQ .move MIZ 24,count JPA .move
   .playing:     MZZ object_min,value MZZ object_max,count MIZ 3,temp
                 LDB grace CPI 0 BNE .move
                 LDZ hitbox_left SUI 3 STZ value MZZ player_pixel_y,count
@@ -1103,15 +1125,20 @@ UpdateMoth:     LDB moth_state CPI 2 BEQ .swallowed
                 JPS DrawObj JPA HurtObj
   .swallowed:   LDB level CPI LEVELS-1 BNE .gone
                 LDB nmotes CPB motes_needed BCS .last
-                  CLB moth_state                     ; another one comes from the perch
+                  CLB moth_state                     ; another one comes from its perch
                   LDZ object_min STZ object_x CLZ object_x+1 LLV object_x
                   MZZ object_max,object_y JPA .wings
-  .last:
+  .last:        MIZ 4,rect_columns MIZ 14,rect_rows JPS EraseObj
+                INZ object_speed CPI CRASHTIME BCC .rts  ; let the cog fall
 #ifdef SPEECH_ENABLED
                 LDB next_phrase CPI 0 BNE .rts       ; the fanfare follows the crunch
                 MIB SAY_BED_READY,next_phrase
 #endif
-  .gone:        CLZ object_type
+; clears the wreckage away: draws the room anew, but keeps what moves in it
+                CLB moth_state CLB nzones
+                LDB nobj PHS MIV boss0,room_ptr JPS RunRoom PLS STB nobj
+                CLZ object_type JPA ShowBG
+  .gone:        CLB moth_state CLZ object_type
                 MIZ 4,rect_columns MIZ 14,rect_rows JPA EraseObj
   .rts:         RTS
 
@@ -1245,6 +1272,8 @@ Pips:           LDI '*' STZ value LDZ pips_lit CPI 0 BNE .on MIZ '.',value JPA .
 
 ; ------------------------------------------------------------------
 text_hud:       .cstr "LIGHT:00/12 PUFFS:         SEEDS:     SCORE:"
+text_author:    .cstr "BY MICHAEL KAMPRATH 2026"
+text_version:   .cstr "V1.0.0"          ; the tag of the release has to match
 text_title1:    .cstr "A SEED, SOME STEAM, A LONG WAY UP"
 text_title2:    .cstr "GATHER THE MOTES, THEN FIND THE BED"
 text_title3:    .cstr "LEFT RIGHT OR A D        DRIFT"

@@ -26,7 +26,8 @@
 ;    8    9 --10 --11
 ;
 ; Level 5, the great clockwork: a single room. Blow a moth into each of the
-; three cogs; "anger" lists what each jammed cog adds to the room.
+; three cogs, or five on hard; "anger" lists what each jammed cog adds to the
+; room. When the last one is broken, the room is drawn anew, without them.
 ;
 ; Shafts are always at columns 19..30. Steam in a shaft lets the seed
 ; go back up. Each level has motes 0 to 17.
@@ -76,7 +77,7 @@ room_title: .byte C_BACK,SKY, C_PIC,P_LOGO,10,34
             .byte C_FILL,2,0,228,50,12, C_FILL,4,0,228,50,1
             .byte C_PIC,P_FERN,1,196, C_PIC,P_CAN,40,204
             .byte C_STEAM,34,170,227
-            .byte C_BEETLE,20,170,212, C_MOTE,31,12,40, C_MOTE,30,170,70
+            .byte C_BEETLE,20,170,212, C_MOTE,31,12,70, C_MOTE,30,170,70
             .byte C_MOTH,16,40
             .byte C_END
 
@@ -336,8 +337,9 @@ boss0:      .byte C_BACK,CLOCK, C_EDGES,0
             .byte C_MOTH,23,40                                   ; comes out of its forehead
             .byte C_COG,15,56, C_COG,31,56, C_FILL,6,24,88,2,20, C_COG,23,104
             .byte C_THORN,13,212,3, C_THORN,31,212,3
-            .byte C_BED,21,204, C_END
-anger:      .2byte anger1,anger2,anger3
+            .byte C_BED,21,204
+            .byte C_ONLY,2, C_COG,12,108, C_COG,34,108, C_END    ; two more on hard
+anger:      .2byte anger1,anger2,anger3,anger3,anger3
 anger1:     .byte C_DRIP,12,24,220, C_DRIP,37,24,220, C_END
 anger2:     .byte C_BEETLE,20,170,136, C_END
 anger3:     .byte C_END

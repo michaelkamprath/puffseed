@@ -385,9 +385,11 @@ OBJECTS = 0x3C00
 COG, MOTH = 6, 7
 # Level 5: the cogs in the order to jam them, and where to wait for the moth
 STATIONS = (
-    ((120, 56), (56, 60)),
-    ((248, 56), (328, 60)),
     ((184, 104), (188, 186)),
+    ((120, 56), (56, 60)),
+    ((96, 108), (56, 100)),  # only on hard
+    ((248, 56), (328, 60)),
+    ((272, 108), (328, 100)),  # only on hard
 )
 
 
@@ -559,7 +561,7 @@ class Bot:
     def fight(self):
         """Return where to wait for the moth, and whether to puff at it.
 
-        Without a cog left to jam, return None.
+        Before the cogs are there, return None.
         """
         data = self.emulator.peek(OBJECTS, 256)
         found = {COG: [], MOTH: []}
@@ -568,12 +570,18 @@ class Bot:
             if kind in found:
                 found[kind].append((low | high << 8, y))
         waiting = [item for item in STATIONS if item[0] in found[COG]]
-        if not waiting or not found[MOTH]:
+        if not waiting and self.get("nmotes") < self.get("motes_needed"):
             return None
-        cog, (goal_x, goal_y) = waiting[0]
+        # when all cogs are broken, go to the bed
+        goal_x, goal_y = waiting[0][1] if waiting else (188, 186)
         x, y = self.position
-        if abs(x - goal_x) > 90:
-            goal_y = 160  # pass below the machine
+        if abs(x - goal_x) > 25:
+            # the machine is in the way: down first, then across below it
+            goal_y = 165
+            if y < 142 and not 85 < x < 300:
+                goal_x = 56 if x < 200 else 328
+        if not found[MOTH]:
+            return (goal_x, goal_y), False
         moth_x, moth_y = found[MOTH][0]
         puff = abs(moth_x - x) < 40 and abs(moth_y - y) < 36  # too close
         puff = puff or any(

@@ -4,6 +4,12 @@ An original game for the [Minimal 64x4](https://github.com/slu4coder/Minimal-64x
 
 Puffseed is heavily inspired by John Calhoun's classic Macintosh game Glider, whose [Glider 4 source code](https://github.com/softdorothy/Glider4) is available under the MIT license. It is an original game rather than a port, and contains none of Glider's code, art or house data.
 
+![The title screen, with the controls, the difficulty and the version](docs/title.png)
+
+![The seed drifts towards two cogs in the cellar of the greenhouse](docs/gameplay.png)
+
+![The great clockwork on hard: one of the five cogs is broken, and the next moth is coming](docs/boss.png)
+
 ## Controls
 
 | Keyboard | Joystick | |
@@ -13,7 +19,7 @@ Puffseed is heavily inspired by John Calhoun's classic Macintosh game Glider, wh
 | Down or S | down | fold and dive |
 | P / Esc | | pause / title screen, then back to MinOS |
 
-Thorns, beetles, spiders, water drops, cogs and moths cost a seed. A moth flies after the light you carry, but a puff close to it blows it away. Blown into a cog, it breaks the cog. So does resting on a surface for more than about a second, because the seed takes root there. The joystick adapter at `$FE70` is optional and detected at start.
+Thorns, beetles, spiders, water drops, cogs and moths cost a seed. So does resting on a surface for more than about a second, because the seed takes root there. A moth flies after the light you carry, but a puff close to it blows it away. Blown into a cog, it breaks the cog. The joystick adapter at `$FE70` is optional and detected at start.
 
 ## Levels and difficulty
 
@@ -25,7 +31,7 @@ The first four levels have 12 rooms and 18 motes each. Finishing one refills you
 | 2, the waterworks | 14 | down from the roof to the cellar; faster beetles and spiders |
 | 3, the clock tower | 16 | a maze with dead ends; faster still |
 | 4, the observatory | 18 | a longer maze, every mote is needed; moths |
-| 5, the great clockwork | | one room: blow a moth into each of the three cogs to stop the machine |
+| 5, the great clockwork | | one room: blow a moth into each of the three cogs, or five on hard, to stop the machine |
 
 Choose the difficulty on the title screen with left and right. It sets how many puffs the seed can store: 8 on easy, 6 on normal, 4 on hard. On hard, the beetles, spiders and moths are also a little faster.
 
@@ -49,7 +55,7 @@ Both are built from the same source. `src/machine.min64x4` maps the instructions
 
 | Memory | Use |
 |---|---|
-| `$8000-$DFFF` | code, rooms, graphics, lookup tables (24 KB; `$E000-$EFFF` is free) |
+| `$8000-$E0FF` | code, rooms, graphics, lookup tables (24 KB; `$E100-$EFFF` is free) |
 | `$1000-$3E1F` | clean playfield copy, objects, collision zones, mote flags |
 | `$00-$3D` | zero page variables, within `ZERO_PAGE_APPS` |
 
@@ -69,11 +75,11 @@ With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-e
 - `make speech-preview` - writes WAV files of how the card will say each phrase to `build/speech-preview`.
 - `tools/lpc.py` - converts any WAV file to TMS5220 data, and back to a WAV file that sounds like the card.
 
-The speech version uses `$8000-$EE3C`, and 5 bytes of `ZERO_PAGE_LIBS`.
+The speech version uses `$8000-$EF3C`, and 5 bytes of `ZERO_PAGE_LIBS`.
 
 ## Tests
 
-`make test` runs both versions of the game, without and with speech, in the emulator in [`tools/emu`](tools/emu/), including complete joystick-only games through all three levels on every difficulty. The emulator can stand in for the speech card and check that every phrase arrives complete and in time, but it makes no sound. It is not tied to this game.
+`make test` runs both versions of the game, without and with speech, in the emulator in [`tools/emu`](tools/emu/), including complete joystick-only games: whole ones on easy and normal, and each level by itself on hard. The emulator can stand in for the speech card and check that every phrase arrives complete and in time, but it makes no sound. It is not tied to this game.
 
 ## License and credits
 
