@@ -2,8 +2,6 @@
 
 An original game for the [Minimal 64x4](https://github.com/slu4coder/Minimal-64x4-Home-Computer), compiled with the BespokeASM assembler. Steer a dandelion seed through a ruined clockwork greenhouse: ride the steam, gather sun motes, and plant the seed in the bed to open the next level.
 
-Puffseed is heavily inspired by John Calhoun's classic Macintosh game Glider, whose [Glider 4 source code](https://github.com/softdorothy/Glider4) is available under the MIT license. It is an original game rather than a port, and contains none of Glider's code, art or house data.
-
 ![The title screen, with the controls, the difficulty and the version](docs/title.png)
 
 ![The seed drifts towards two cogs in the cellar of the greenhouse](docs/gameplay.png)
@@ -85,6 +83,6 @@ The speech version uses `$8000-$EF3C`, and 5 bytes of `ZERO_PAGE_LIBS`.
 
 Puffseed is released under the [MIT license](LICENSE), except for the parts of `tools/lpc.py` that come from MAME, see below.
 
-- Glider, by John Calhoun, is the main inspiration for the game. [Glider 4](https://github.com/softdorothy/Glider4) is MIT licensed, Copyright (c) 2016 softdorothy.
+- Puffseed is heavily inspired by John Calhoun's classic Macintosh game Glider, whose [Glider 4 source code](https://github.com/softdorothy/Glider4) is available under the MIT license, Copyright (c) 2016 softdorothy. It is an original game rather than a port, and contains none of Glider's code, art or house data.
 - The [Minimal 64x4](https://github.com/slu4coder/Minimal-64x4-Home-Computer) was designed by Carsten Herting (slu4). The emulator build downloads his microcode tables from that repository; they are not included here and this license does not cover them.
 - The speech was made with the Piper voice [en_US-norman-medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/norman/medium), trained on public domain recordings. The TMS5220 tables and the model of its voice in `tools/lpc.py` are based on the [MAME](https://github.com/mamedev/mame) project, by Frank Palazzolo, Aaron Giles, Jonathan Gevaryahu, Raphael Nabet, Couriersud and Michael Zapf, under the [BSD-3-Clause license](LICENSES/MAME-BSD-3-Clause.txt). The game itself contains none of it.
