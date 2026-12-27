@@ -45,6 +45,7 @@ K_RIGHT   = 8
 K_FIRE    = 16
 K_PAUSE   = 32
 K_ESC     = 64
+K_SHIFT   = 128
 
 ; tuning, speeds in 1/16 pixel per frame
 V_FALL    = 15
@@ -53,7 +54,7 @@ V_RISE    = $DE            ; -34
 V_PUFF    = $D0            ; -48
 V_SIDE    = 36
 V_DRAFT   = 24
-LEVELS    = 4
+LEVELS    = 5
 DOOR_TOP  = 64             ; side doorways, as drawn by CmdEdges
 DOOR_END  = 180
 SETTLE    = 50             ; frames on a surface before rooting
@@ -194,7 +195,7 @@ title:          SPINIT
                 LDI SAY_TITLE JAS Say
 #endif
                 JPS ClearScreen
-                CLB nmotes CLB dead MIB 2,beetle_speed
+                CLB nmotes CLB dead MIB 2,beetle_speed MIB 1,spider_speed
                 CLB MOTES+30 CLB MOTES+31             ; the two motes beside the name
                 MIV room_title,room_ptr JPS LoadRoomAt
                 MIV text_title1,text_ptr MIZ 8,text_column MIZ 84,row JPS DrawText
@@ -209,7 +210,7 @@ title:          SPINIT
                 MWV hiscore,number JPS DrawNum
                 MIZ $FF,hitbox_left CLZ hitbox_right  ; nothing to collide with
                 MIZ $FF,hitbox_top CLZ hitbox_bottom CLZ player_pixel_y
-                MIB $FF,input_last
+                MIB $FF,input_last CLB secret_step CLB other_key
 title_loop:     MIZ FRAMEROWS,frame_budget
                 JPS ReadPad
                 LDB input_pressed ANI K_ESC CPI 0 BNE quit
@@ -220,8 +221,24 @@ title_loop:     MIZ FRAMEROWS,frame_budget
   .not_left:    LDB input_pressed ANI K_RIGHT CPI 0 BEQ .not_right
                 LDB difficulty CPI 2 BCS .not_right
                   INB difficulty JPS DrawDifficulty
-  .not_right:   JPS RunObjects JPS FrameWait
+  .not_right:   JPS SecretKeys
+                JPS RunObjects JPS FrameWait
                 JPA title_loop
+
+; 8 3 8 with shift held down lets the keys 1 to 5 start at that level
+SecretKeys:     CLZ index
+                LDB secret_step CPI 3 BEQ .choose
+                LDZ keys_held ANI K_SHIFT CPI 0 BNE .shifted
+                  CLB secret_step CLB other_key RTS
+  .shifted:     MBZ secret_step,index LZB index,secret_keys CPB other_key BNE .rts
+                CLB other_key INB secret_step CPI 3 BNE .rts
+                  MIV text_select,text_ptr MIZ 15,text_column MIZ 176,row JPA DrawText
+  .choose:      LZB index,level_keys CPB other_key BEQ .start
+                INZ index CIZ LEVELS,index BNE .choose
+  .rts:         RTS
+  .start:       PLS2 MZB index,level JPA new_game_at
+secret_keys:    .byte $3E,$26,$3E
+level_keys:     .byte $16,$1E,$26,$25,$2E
 ; shows the difficulty and sets how many puffs the seed can store
 DrawDifficulty: LDB difficulty STZ index LZB index,difficulty_puffs STB puffs_max
                 LDZ index LL1 STZ index
@@ -236,8 +253,10 @@ quit:           JPS _ResetPS2 JPS _Clear
                 JPA _Prompt
 
 ; ------------------------------------------------------------------
-new_game:       CLW score CLB level MIB 4,lives
+new_game:       CLB level
+new_game_at:    CLW score MIB 4,lives
 start_level:    CLB nmotes CLB dead CLB won MBB puffs_max,puffs
+                MIB 3,moth_rest
                 MIZ 32,count CLZ index
   .clear_motes: LDI 0 SZP index,BYTE1(MOTES) INZ index DEZ count BNE .clear_motes
                 CLZ index
@@ -395,10 +414,13 @@ ReadKey:
                   LDZ keys_held ANB key_code CPI 0 BNE .rts  ; auto-repeat of a held key
                   LDB key_code OR.Z keys_held LDB key_code OR.B keys_tapped RTS
   .release:     LZB key_index,keytab NOT AN.Z keys_held
-  .none:        CLB key_release RTS
+  .none:        LDB key_release CPI 0 BNE .released
+                  MBB key_code,other_key
+  .released:    CLB key_release RTS
 keytab:         .byte $6B,K_LEFT, $74,K_RIGHT, $75,K_UP, $72,K_DOWN
                 .byte $1C,K_LEFT, $23,K_RIGHT, $1D,K_UP, $1B,K_DOWN
-                .byte $29,K_FIRE, $5A,K_FIRE, $4D,K_PAUSE, $76,K_ESC, 0
+                .byte $29,K_FIRE, $5A,K_FIRE, $4D,K_PAUSE, $76,K_ESC
+                .byte $12,K_SHIFT, $59,K_SHIFT, 0
 
 #ifdef SPEECH_ENABLED
 ; ------------------------------------------------------------------
@@ -592,7 +614,7 @@ ErasePlayer:    LDB player_old_column CPI $FF BEQ .rts
   .rts:         RTS
 
 ; The seed withers or takes root, then starts again at the last entrance
-LoseSeed:       CLB dead DEB lives MIB 1,hud
+LoseSeed:       CLB dead CLB puffing DEB lives MIB 1,hud
 #ifdef SPEECH_ENABLED
                 LDB lives CPI 0 BEQ .last
                   LDI SAY_LOST JAS Say JPA .said
@@ -649,7 +671,7 @@ EnterRoom:      MZB player_x,entry_x MZB player_x+1,entry_x+1
                 LZB index,room_table STZ room_ptr INZ index LZB index,room_table STZ room_ptr+1
                 CLB settle CLB bedmsg MIB 24,grace MIB 1,hud
 ; Draws the room at room_ptr and sets up its zones and objects
-LoadRoomAt:     CLB nzones CLB nobj MIB $FF,player_old_column
+LoadRoomAt:     CLB nzones CLB nobj CLB moth_state MIB $FF,player_old_column
                 JPS RunRoom
                 JPA ShowBG
 
@@ -883,12 +905,14 @@ RunObjects:     LDB nobj CPI 0 BEQ .rts
   .call:        INZ object_clock LDZ object_type LL1 JAR objtable
 ObjPtr:         LDZ object_index LL4 STZ object_ptr MIZ BYTE1(OBJS),object_ptr+1 RTS
 objtable:       .2byte DrawObj,UpdateSteam,UpdateMote,UpdateBeetle,UpdateSpider,UpdateDrip,UpdateCog
-                .2byte UpdateMoth
+                .2byte UpdateMoth,UpdateHalf
 
 ; DrawObj draws the object with sprite gfx_ptr
-DrawObj:        MVV object_x,sprite_x MZZ object_y,sprite_y MZZ object_old_column,old_column
+DrawObj:        JPS SpriteHeader
+; the same for a part of a sprite, set up like for DrawPart
+DrawObjPart:    MVV object_x,sprite_x MZZ object_y,sprite_y MZZ object_old_column,old_column
                 MZZ object_old_y,old_y
-                JPS DrawSprite
+                JPS DrawPart
                 MZZ new_column,object_old_column MZZ sprite_y,object_old_y RTS
 
 ; removes the object from the screen: rect_columns, rect_rows = drawn size
@@ -940,7 +964,8 @@ UpdateMote:     JPS TouchObj BNE .take
   .skip:        RTS
   .take:        MIZ 3,rect_columns MIZ 16,rect_rows JPS EraseObj
                 CLZ object_type LDI 1 SZP object_mote_id,BYTE1(MOTES)
-                INB nmotes
+; counts the light, and rewards it with two puffs
+GainLight:      INB nmotes
 #ifdef SPEECH_ENABLED
                 LDB nmotes CPB motes_needed BNE .not_ready
                   LDI SAY_BED_READY JAS Say JPA .said
@@ -952,18 +977,27 @@ UpdateMote:     JPS TouchObj BNE .take
   .puffs_ok:
                 MIV 100,number JPA AddScore
 
-UpdateBeetle:   LDZ object_speed CPI 1 BNE .left
-                  LDB beetle_speed ADV object_x JPS HalfOf CPZ object_max BCC .face_right CLZ object_speed
+; temp = speed in pixels per frame. On hard it doubles in one of 16 frames, a
+; frame in which moths do not rest, so all are 6 to 8 percent faster
+MonsterSpeed:   LDB difficulty CPI 2 BNE .rts
+                LDZ object_clock ANI 15 CPI 1 BNE .rts
+                LDZ temp AD.Z temp
+  .rts:         RTS
+
+UpdateBeetle:   MBZ beetle_speed,temp JPS MonsterSpeed
+                LDZ object_speed CPI 1 BNE .left
+                  LDZ temp ADV object_x JPS HalfOf CPZ object_max BCC .face_right CLZ object_speed
   .face_right:    MIV s_beetr0,gfx_ptr LDZ object_clock ANI 4 CPI 0 BEQ .draw
                   MIV s_beetr1,gfx_ptr JPA .draw
-  .left:          LDB beetle_speed SUV object_x JPS HalfOf CPZ object_min BGT .face_left MIZ 1,object_speed
+  .left:          LDZ temp SUV object_x JPS HalfOf CPZ object_min BGT .face_left MIZ 1,object_speed
   .face_left:     MIV s_beetl0,gfx_ptr LDZ object_clock ANI 4 CPI 0 BEQ .draw MIV s_beetl1,gfx_ptr
   .draw:        JPS DrawObj JPA HurtObj
 HalfOf:         MVV object_x,scratch LRZ scratch+1 RRZ scratch LDZ scratch RTS
 
-UpdateSpider:   LDZ object_speed CPI 1 BNE .up
-                  LDB spider_speed AD.Z object_y CPZ object_max BCC .choose_sprite CLZ object_speed JPA .choose_sprite
-  .up:            LDB spider_speed SU.Z object_y CPZ object_min BGT .choose_sprite MIZ 1,object_speed
+UpdateSpider:   MBZ spider_speed,temp JPS MonsterSpeed
+                LDZ object_speed CPI 1 BNE .up
+                  LDZ temp AD.Z object_y CPZ object_max BCC .choose_sprite CLZ object_speed JPA .choose_sprite
+  .up:            LDZ temp SU.Z object_y CPZ object_min BGT .choose_sprite MIZ 1,object_speed
   .choose_sprite: MIV s_spid0,gfx_ptr LDZ object_clock ANI 8 CPI 0 BEQ .draw MIV s_spid1,gfx_ptr
   .draw:        JPS DrawObj JPA HurtObj
 
@@ -980,26 +1014,77 @@ UpdateDrip:     LDZ object_speed CPI 0 BNE .fall
                   MZZ object_min,object_y CLZ object_speed CLZ object_clock RTS
   .draw:        JPS DrawObj JPA HurtObj
 
-UpdateCog:      LDZ object_clock ANI 3 CPI 0 BNE .same
+; A cog turns until a moth is blown into it. Then it breaks in two: the upper
+; half becomes a part of the background, with the moth in it, and the lower one
+; falls. In the last level that is the goal, and it
+; makes the machine angrier.
+UpdateCog:      LDB moth_state CPI 1 BEQ .try_jam
+  .turn:        LDZ object_clock ANI 3 CPI 0 BNE .same
                 INZ object_speed CPI 3 BCC .frame_ready CLZ object_speed
   .frame_ready: LDZ object_speed LL1 STZ index LZB index,cogtab STZ gfx_ptr INZ index
                 LZB index,cogtab STZ gfx_ptr+1
                 JPS DrawObj
   .same:        JPA HurtObj
+  .try_jam:     JPS HalfOf STZ temp LDB moth_x SUZ temp ADI 11 CPI 27 BCS .turn
+                LDB moth_y SUZ object_y ADI 13 CPI 45 BCS .turn
+                MIB 2,moth_state
+                MIV s_cog0+2,gfx_ptr JPS HalfToBG
+                LDI 10 AD.Z arg2 MIV s_moth0,gfx_ptr JPS DrawPic
+                LDI 32 JAS ShowHalf
+                MIZ 8,object_type LDI 16 AD.Z object_y
+                MIZ $FF,object_old_column CLZ object_speed
+                LDB level CPI LEVELS-1 BNE .crunch
+                  JPS GainLight
+#ifdef SPEECH_ENABLED
+                  LDI SAY_JAM JAS Say                ; before RunRoom can start the chime
+#endif
+                  LDB moth_rest LL1 INC STB moth_rest
+                  LDB nmotes LL1 STZ index
+                  LZB index,anger-2 STZ room_ptr INZ index LZB index,anger-2 STZ room_ptr+1
+                  PHSV room_ptr JPS ObjPtr JPS SaveObj  ; RunRoom uses the current object
+                  PLS STZ room_ptr+1 PLS STZ room_ptr
+                  JPS RunRoom JPS ObjPtr JPA LoadObj
+  .crunch:
+#ifdef SPEECH_ENABLED
+                LDI SAY_JAM JPA Say
+#else
+                RTS
+#endif
+
+; the lower half of a broken cog falls on the thorns or the bed and stays there
+UpdateHalf:     MIV s_cog0+2+128,gfx_ptr
+                INZ object_speed LDZ object_speed LR2 AD.Z object_y CPI 200 BCS .land
+                MIZ 4,sprite_width MIZ 16,sprite_height MIZ 16,rows_left JPA DrawObjPart
+  .land:        MIZ 5,rect_columns MIZ 16,rect_rows JPS EraseObj
+                MIZ 200,object_y JPS HalfToBG CLZ object_type
+                LDI 16
+; copies A lines at the cog from the background to the screen
+ShowHalf:       STZ count JPS HalfOf LR2 STZ rect_column MZZ object_y,rect_y
+                MIZ 4,rect_columns MZZ count,rect_rows JPA Restore
+; draws the half cog at gfx_ptr into the background
+HalfToBG:       JPS HalfOf LR2 STZ arg1 MZZ object_y,arg2
+                MIZ 4,sprite_width MIZ 16,rows_left JPA DrawRows
 cogtab:         .2byte s_cog0,s_cog1,s_cog2
 
 ; The moth flies slowly towards the seed. A puff close to it blows it away, and
 ; while the seed is protected it returns to its perch.
 ; value, count = where it wants to be (x/2, y), temp = its speed
-UpdateMoth:     MZZ object_min,value MZZ object_max,count MIZ 3,temp
+; moth_state: 1 = a puff blows it away, 2 = it has jammed a cog
+UpdateMoth:     LDB moth_state CPI 2 BEQ .swallowed
+                CLB moth_state
+                LDZ hitbox_right CPI 0 BNE .playing  ; on the title there is no seed:
+                  MIZ 1,temp MIZ 176,value MIZ 56,count  ; it flies to and fro
+                  CIZ 128,object_clock BCC .rightwards MIZ 8,value
+  .rightwards:    LDZ object_clock ANI 32 CPI 0 BEQ .move MIZ 24,count JPA .move
+  .playing:     MZZ object_min,value MZZ object_max,count MIZ 3,temp
                 LDB grace CPI 0 BNE .move
                 LDZ hitbox_left SUI 3 STZ value MZZ player_pixel_y,count
-                CLZ temp                             ; 3 pixels every 4 frames
-                LDZ object_clock ANI 3 CPI 0 BEQ .slow INZ temp
-  .slow:        LDB puffing CPI 0 BEQ .move
+                CLZ temp                             ; rests every 4th frame, or less often
+                LDZ object_clock ANB moth_rest CPI 0 BEQ .slow INZ temp
+  .slow:        JPS MonsterSpeed LDB puffing CPI 0 BEQ .move
                 JPS HalfOf SUZ value ADI 40 CPI 80 BCS .move
                 LDZ object_y SUZ count ADI 48 CPI 96 BCS .move
-                  MIZ 3,temp                         ; to the far corner
+                  MIB 1,moth_state MIZ 3,temp        ; to the far corner
                   JPS HalfOf CPZ value BCS .flee_right MIZ 8,value JPA .flee_vertical
   .flee_right:    MIZ 176,value
   .flee_vertical: LDZ object_y CPZ count BCS .flee_down MIZ 30,count JPA .move
@@ -1014,7 +1099,21 @@ UpdateMoth:     MZZ object_min,value MZZ object_max,count MIZ 3,temp
                   INZ object_y JPA .wings
   .rise:        CIZ 25,object_y BCC .wings DEZ object_y
   .wings:       MIV s_moth0,gfx_ptr LDZ object_clock ANI 4 CPI 0 BEQ .draw MIV s_moth1,gfx_ptr
-  .draw:        JPS DrawObj JPA HurtObj
+  .draw:        JPS HalfOf STB moth_x MZB object_y,moth_y
+                JPS DrawObj JPA HurtObj
+  .swallowed:   LDB level CPI LEVELS-1 BNE .gone
+                LDB nmotes CPB motes_needed BCS .last
+                  CLB moth_state                     ; another one comes from the perch
+                  LDZ object_min STZ object_x CLZ object_x+1 LLV object_x
+                  MZZ object_max,object_y JPA .wings
+  .last:
+#ifdef SPEECH_ENABLED
+                LDB next_phrase CPI 0 BNE .rts       ; the fanfare follows the crunch
+                MIB SAY_BED_READY,next_phrase
+#endif
+  .gone:        CLZ object_type
+                MIZ 4,rect_columns MIZ 14,rect_rows JPA EraseObj
+  .rts:         RTS
 
 ; ------------------------------------------------------------------
 ; Drawing
@@ -1022,9 +1121,10 @@ UpdateMoth:     MZZ object_min,value MZZ object_max,count MIZ 3,temp
 ; Draws sprite gfx_ptr at (sprite_x,sprite_y) over the clean background,
 ; then repairs what the old position (old_column,old_y) leaves uncovered.
 ; Each screen byte is written once with its final value, so nothing flickers.
-DrawSprite:     LDT gfx_ptr STZ sprite_width INV gfx_ptr LDT gfx_ptr STZ sprite_height
-                STZ rows_left INV gfx_ptr
-                LDZ sprite_x ANI 7 STZ temp
+DrawSprite:     JPS SpriteHeader
+; the same with sprite_width, sprite_height and rows_left set, gfx_ptr at the
+; first row
+DrawPart:       LDZ sprite_x ANI 7 STZ temp
                 LDI BYTE1(tab_sl0) ADZ temp STB shift_data_low+1 STB shift_mask_low+1
                 LDI BYTE1(tab_sr0) ADZ temp STB shift_data_high+1 STB shift_mask_high+1
                 LDZ sprite_x LR3 STZ new_column
@@ -1071,6 +1171,9 @@ shift_mask_high: LAP 0
   .columns_left:  STZ rect_columns LDZ old_column ADZ drawn_width SUZ rect_columns STZ rect_column
   .restore_columns: MZZ old_y,rect_y MZZ sprite_height,rect_rows JPA Restore
   .rts:         RTS
+
+SpriteHeader:   LDT gfx_ptr STZ sprite_width INV gfx_ptr LDT gfx_ptr STZ sprite_height
+                STZ rows_left INV gfx_ptr RTS
 
 ; Copies a rectangle of the background to the screen: rect_columns x
 ; rect_rows, from column rect_column and line rect_y
@@ -1151,12 +1254,13 @@ text_skill:     .cstr "SKILL (LEFT OR RIGHT)"
 text_easy:      .cstr "EASY   (8 PUFFS)"
 text_normal:    .cstr "NORMAL (6 PUFFS)"
 text_hard:      .cstr "HARD   (4 PUFFS)"
+text_select:    .cstr "SELECT LEVEL 1 TO 5"
 text_title6:    .cstr "PRESS SPACE OR FIRE"
 text_hiscore:   .cstr "BEST SEED "
 text_game_over: .cstr " NO SEEDS LEFT "
 text_continue:  .cstr " SPACE OR FIRE "
 text_paused:    .cstr "PAUSED"
-text_bed_needs: .cstr " THE BED NEEDS MORE MOTES "
+text_bed_needs: .cstr " THE BED NEEDS MORE LIGHT "
 text_rooted:    .cstr " YOUR SEED TAKES ROOT "
 text_won1:      .cstr " THE WHOLE GARDEN BLOOMS "
 text_won2:      .cstr " FROM ONE SEED, A GARDEN AGAIN. "
@@ -1176,6 +1280,10 @@ won:            .byte 0
 level:              .byte 0          ; 0 to LEVELS-1
 motes_needed:       .byte 0          ; to bloom, from level_motes
 beetle_speed:       .byte 0          ; pixels per frame
+moth_rest:          .byte 0          ; moths rest when these clock bits are 0
+moth_state:         .byte 0          ; see UpdateMoth
+moth_x:             .byte 0          ; x/2
+moth_y:             .byte 0
 spider_speed:       .byte 0
 roomno:             .byte 0          ; 0 to 11, within the level
 room_sides:         .byte 0          ; open sides, from C_EDGES
@@ -1193,6 +1301,8 @@ player_old_y:       .byte 0
 input_last:         .byte 0          ; input_held on the previous frame
 input_pressed:      .byte 0          ; pressed since the previous frame
 keys_tapped:        .byte 0          ; keys pressed since the last ReadPad
+other_key:          .byte 0          ; scan code of the last key that is not in keytab
+secret_step:        .byte 0          ; secret keys pressed so far, see SecretKeys
 key_release:        .byte 0          ; 1 = the next key code is a release
 key_code:           .byte 0
 entry_x:            .2byte 0

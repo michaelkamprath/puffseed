@@ -43,12 +43,12 @@ art:
 emu:
 	$(MAKE) -C tools/emu
 
-CHECKS = keyboard key_bytes pause escape_quits gameover hud difficulty levels moth walls1 walls2 walls3 walls4 clean_screen1 clean_screen2 clean_screen3 clean_screen4
+CHECKS = keyboard key_bytes pause escape_quits gameover hud difficulty levels level_select monster_speed moth jam title_moth walls1 walls2 walls3 walls4 walls5 clean_screen1 clean_screen2 clean_screen3 clean_screen4 clean_screen5
 # complete games: difficulty (0 easy, 1 normal, 2 hard) and the bot's random seed
 # The bot does not win every game. These are games it wins, to show that the
 # levels can be finished. Speech changes the timing, so it needs other seeds.
-GAMES = 0-1 1-1 1-7 2-13
-GAMES_SPEECH = 0-3 1-2 1-4 2-5
+GAMES = 0-31 1-37 1-39 2-1-1 2-1-2 2-1-3 2-1-4 2-1-5
+GAMES_SPEECH = 0-2 1-2 1-3 2-1-1 2-3-2 2-1-3 2-2-4 2-1-5
 TESTS = $(CHECKS:%=check-%) $(GAMES:%=play-%)
 TESTS_SPEECH = $(CHECKS:%=check-%) check-speech check-puff check-mote_sound $(GAMES_SPEECH:%=play-%)
 test: test-original test-redux test-original-speech test-redux-speech
@@ -61,7 +61,7 @@ test-original-speech: build/driftseed-speech.hex build/driftseed-speech.sym emu
 test-redux-speech: build/driftseed-redux-speech.hex build/driftseed-redux-speech.sym emu
 	@MACHINE=redux-speech $(MAKE) --no-print-directory -j 10 $(TESTS_SPEECH)
 check-%: ; @python3 tests/checks.py $*
-play-%: ; @python3 tests/playbot.py $(word 2,$(subst -, ,$*)) $(word 1,$(subst -, ,$*))
+play-%: ; @python3 tests/playbot.py $(word 2,$(subst -, ,$*)) $(word 1,$(subst -, ,$*)) $(word 3,$(subst -, ,$*))
 clean:
 	rm -rf build tests/__pycache__ tools/__pycache__
 	$(MAKE) -C tools/emu clean

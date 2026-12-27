@@ -396,6 +396,24 @@ def tune(notes, peaks):
     return pack(frames, 1)
 
 
+def clatter(steps, noise_peaks, tone_peaks):
+    """Return the data of noises and tones in turn, without a recording.
+
+    The steps are (energy index, frequency) pairs, one per 25 ms. A frequency
+    of 0 is noise.
+    """
+    noise = resonances(noise_peaks)[:4]
+    tone = resonances(tone_peaks)
+    frames = []
+    for energy, frequency in steps:
+        if frequency:
+            pitch = 1 + nearest(PITCH[1:], RATE / frequency)
+            frames.append((ENERGY[energy], pitch, tone))
+        else:
+            frames.append((ENERGY[energy], 0, noise))
+    return pack(frames, 1)
+
+
 def read_wav(path):
     """Return the samples of a recording at 8 kHz, and its power.
 

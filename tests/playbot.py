@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Plays Driftseed from the title to the end by joystick only.
 
-Usage: playbot.py [seed] [difficulty 0-2] [screenshot prefix]
+Usage: playbot.py [seed] [difficulty 0-2] [level 1-5] [screenshot prefix]
+
+With a level, it opens that level with the secret keys and plays only that one.
+Level 0 or none is the whole game.
 
 The seed varies how it plays. It decides once per game frame, so a seed plays
 the same game on every build that behaves the same, even if their speed
@@ -25,6 +28,8 @@ CLOCK = 8e6
 DOWN, LEFT, RIGHT, FIRE = 2, 4, 8, 16
 STATE = ("score", "nmotes", "lives", "puffs", "won", "level", "roomno")
 MOTES = 0x3E00
+SECRET = ("3e", "26", "3e")  # scan codes of 8 3 8
+DIGITS = ("16", "1e", "26", "25", "2e")  # and of 1 to 5
 STATE_START = min(LABELS[name] for name in STATE)
 STATE_SIZE = max(LABELS[name] for name in STATE) - STATE_START + 1
 
@@ -57,8 +62,10 @@ ROUTES = [
             2,
             (60, 176),
             (40, 188, 16),
-            (60, 172),
-            (130, 176),
+            (64, 190),  # low, under the spider
+            (90, 190),
+            (116, 190),
+            (140, 180),
             (188, 100),
             (304, 56, 15),
             ("R", 60),
@@ -370,7 +377,33 @@ ROUTES = [
         ),
         (0, (320, 100), (270, 155), (110, 160), (52, 168), (52, 186)),
     ],
+    [
+        (0, (188, 150), (188, 186)),
+    ],
 ]
+OBJECTS = 0x3C00
+COG, MOTH = 6, 7
+# Level 5: the cogs in the order to jam them, and where to wait for the moth
+STATIONS = (
+    ((120, 56), (56, 60)),
+    ((248, 56), (328, 60)),
+    ((184, 104), (188, 186)),
+)
+
+
+def flight_hits(moth, cog, x, y):
+    """Tell whether a puff at x, y would blow the moth into the cog."""
+    moth_x, moth_y = moth
+    if abs(moth_x - x) > 76 or abs(moth_y - y) > 44:
+        return False
+    step_x = 3 if moth_x >= x else -3
+    step_y = 3 if moth_y >= y else -3
+    for i in range(1, 9):
+        dx = moth_x + i * step_x - cog[0]
+        dy = moth_y + i * step_y - cog[1]
+        if -20 < dx < 28 and -11 < dy < 29:
+            return True
+    return False
 
 
 class Emulator:
@@ -418,7 +451,7 @@ class Emulator:
 class Bot:
     """Follows ROUTES through the rooms."""
 
-    def __init__(self, emulator, rng):
+    def __init__(self, emulator, rng, level=0, single=False):
         self.emulator = emulator
         self.rng = rng
         self.log = []
@@ -429,7 +462,8 @@ class Bot:
         self.step_since = 0  # time the bot started towards it
         self.lives = 4
         self.collected = []  # flag of every mote of the level
-        self.level = 0
+        self.level = level
+        self.single = single  # stop after this level
         self.visit = -1  # index in the route of the level
         self.position = None
         self.tick = 0
@@ -522,6 +556,31 @@ class Bot:
                 self.next_step()
         return target_x, target_y
 
+    def fight(self):
+        """Return where to wait for the moth, and whether to puff at it.
+
+        Without a cog left to jam, return None.
+        """
+        data = self.emulator.peek(OBJECTS, 256)
+        found = {COG: [], MOTH: []}
+        for i in range(0, 256, 16):
+            kind, low, high, y = data[i: i + 4]
+            if kind in found:
+                found[kind].append((low | high << 8, y))
+        waiting = [item for item in STATIONS if item[0] in found[COG]]
+        if not waiting or not found[MOTH]:
+            return None
+        cog, (goal_x, goal_y) = waiting[0]
+        x, y = self.position
+        if abs(x - goal_x) > 90:
+            goal_y = 160  # pass below the machine
+        moth_x, moth_y = found[MOTH][0]
+        puff = abs(moth_x - x) < 40 and abs(moth_y - y) < 36  # too close
+        puff = puff or any(
+            flight_hits((moth_x, moth_y), other, x, y) for other in found[COG]
+        )
+        return (goal_x, goal_y), puff
+
     def steer(self, target, speed_y):
         """Set the joystick to move towards the target."""
         x, y = self.position
@@ -548,7 +607,7 @@ class Bot:
             self.state = self.emulator.peek(STATE_START, STATE_SIZE)
             self.collected = self.emulator.peek(MOTES, 32)
             if self.get("won"):
-                if self.get("level") == len(ROUTES):
+                if self.single or self.get("level") == len(ROUTES):
                     return True
                 self.next_level()
                 continue
@@ -562,7 +621,15 @@ class Bot:
                 (player[0] | player[1] << 8) >> 4,
                 (player[2] | player[3] << 8) >> 4,
             )
-            target = self.target()
+            fight = self.fight() if self.level == 4 else None
+            if fight and fight[1] and self.get("puffs"):
+                # press fire anew, or it does not count
+                self.emulator.command("+0 joy 00")
+                self.emulator.next_frame()
+                self.emulator.command(f"+0 joy {FIRE:02x}")
+                self.emulator.next_frame()
+                continue
+            target = fight[0] if fight else self.target()
             if target is None:
                 continue
             self.tick += 1
@@ -575,7 +642,8 @@ class Bot:
 def main():
     seed = int(sys.argv[1]) if len(sys.argv) > 1 else 0
     difficulty = int(sys.argv[2]) if len(sys.argv) > 2 else 1
-    prefix = sys.argv[3] if len(sys.argv) > 3 else None
+    level = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+    prefix = sys.argv[4] if len(sys.argv) > 4 else None
     emulator = Emulator()
     emulator.command("8000000 joy 00")
     for _ in range(abs(difficulty - 1)):
@@ -583,11 +651,18 @@ def main():
             f"+800000 joy {RIGHT if difficulty > 1 else LEFT:02x}"
         )
         emulator.command("+800000 joy 00")
-    emulator.command("+1000000 joy 10")
-    emulator.command("+800000 joy 00")
+    if level:
+        emulator.command("+400000 key 12")  # shift
+        for code in SECRET + (DIGITS[level - 1],):
+            emulator.command(f"+400000 key {code}")
+            emulator.command(f"+400000 key f0 {code}")
+        emulator.command("+400000 key f0 12")
+    else:
+        emulator.command("+1000000 joy 10")
+        emulator.command("+800000 joy 00")
     emulator.peek(0, 1, 6000000)
 
-    bot = Bot(emulator, random.Random(seed))
+    bot = Bot(emulator, random.Random(seed), max(level - 1, 0), level > 0)
     won = bot.play()
     emulator.peek(0, 1, 16000000)
     seconds = emulator.now / CLOCK

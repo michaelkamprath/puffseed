@@ -199,7 +199,7 @@ def check_difficulty():
 def check_levels():
     """Winning a level must open the next one, and the last the title."""
     script = START + [poke("lives", 2)]
-    for _ in range(3):
+    for _ in range(4):
         script += [
             poke("won", 1),
             "+36000000 joy 10",  # after the plant has grown
@@ -213,14 +213,83 @@ def check_levels():
     script += [poke("won", 1), peek("hiscore", 2, 20000000)]
     script += [peek("score", 2), "+1 quit"]
     values, end = run(script)
-    second, third, fourth = values[1:6], values[6:11], values[11:16]
+    second, third, fourth, fifth = (values[i: i + 5] for i in (1, 6, 11, 16))
     passed = (
         second == [[1], [0], [14], [0], [3]]
         and third == [[2], [9], [16], [0], [4]]
         and fourth == [[3], [11], [18], [0], [4]]
-        and values[16] == values[17] != [0, 0]
+        and fifth == [[4], [0], [3], [0], [4]]
+        and values[21] == values[22] != [0, 0]
     )
     return passed, (values, end)
+
+
+def check_level_select():
+    """Shift and 8 3 8 on the title, then 1 to 5, must start that level."""
+    shift, unshift = "+400000 key 12", "+400000 key f0 12"
+    secret = []
+    for code in ("3e", "26", "3e"):
+        secret += [f"+400000 key {code}", f"+400000 key f0 {code}"]
+    digits = ("16", "1e", "26", "25", "2e")
+    tries = [([shift] + secret + [unshift], n, n) for n in range(5)]
+    tries += [([shift, unshift] + secret, 4, 99)]  # shift not held
+    tries += [([shift] + secret[:4] + [unshift] + secret[4:], 4, 99)]
+    bad = []
+    for keys, digit, expected in tries:
+        script = ["1000 nojoy", "+9000000 peek 0 1", poke("level", 99)]
+        script += keys + [
+            "+800000 peek 6e4c 1024",  # line 173, column 0
+            peek("font", 512),
+            f"+1 key {digits[digit]}",
+            f"+400000 key f0 {digits[digit]}",
+            peek("level", 1, 9000000),
+            peek("score", 2),
+            "+1 quit",
+        ]
+        values, _ = run(script)
+        shown = read_text(values[1], values[2], range(15, 34))
+        prompt = "PRESS SPACE OR FIRE" if expected == 99 else (
+            "SELECT LEVEL 1 TO 5"
+        )
+        if shown != prompt or values[3] != [expected]:
+            bad.append((digit, expected, shown, values[3:]))
+    return not bad, bad
+
+
+def check_monster_speed():
+    """Beetles, spiders and moths must be a little faster on hard."""
+    paths = {}
+    # level, room, object type, offset of the coordinate that changes
+    for name, level, room, kind, at in (
+        ("beetle", 0, 1, 3, 1),
+        ("spider", 0, 11, 4, 3),
+        ("moth", 3, 10, 7, 1),
+    ):
+        for difficulty in (1, 2):
+            script = START + [poke("difficulty", difficulty)]
+            script += [poke("level", level)]
+            script += [poke("moth_rest", 3)]
+            script += place(room - 1, 0x170, 92, 16) + ["+9000000 peek 0 1"]
+            for _ in range(400):
+                script += place(None, 340, 60, 0) + [poke("settle", 0)]
+                script += [poke("grace", 0), poke("dead", 0)]
+                script += ["+90000 peek 3c00 256", peek("clock")]
+            values, _ = run(script + ["+1 quit"])
+            values = values[-800:]
+            index = values[0][::16].index(kind)
+            track = [value[index * 16 + at] for value in values[::2]]
+            clocks = [value[0] for value in values[1::2]]
+            moved = sum(
+                min(abs(a - b), 256 - abs(a - b))
+                for a, b in zip(track, track[1:])
+            )
+            frames = (clocks[-1] - clocks[0]) & 255
+            paths[name, difficulty] = moved / frames
+    passed = all(
+        1.02 < paths[name, 2] / paths[name, 1] < 1.15
+        for name in ("beetle", "spider", "moth")
+    )
+    return passed, paths
 
 
 def check_key_bytes():
@@ -279,7 +348,7 @@ def check_speech():
     script += [poke("dead", 1), poke("dead", 1, delay=second * 2)]
     script += [poke("lives", 1), f"+{second * 4} peek 0 1"] + fire
     script += [f"+{second} peek 0 1"] + fire + hover
-    for _ in range(4):
+    for _ in range(5):
         script += [poke("won", 1), f"+{second * 5} peek 0 1"] + fire + hover
     script += [f"+{second} speech", peek("keys_held"), "+1 quit"]
     result = subprocess.run(
@@ -305,6 +374,8 @@ def check_speech():
         ("level3", "end"),
         ("rooted", "end"),
         ("level4", "end"),
+        ("rooted", "end"),
+        ("level5", "end"),
         ("won", "end"),
         ("title", "end"),
     ]
@@ -422,11 +493,100 @@ def check_moth():
     return passed, (start, followed, fled, home)
 
 
+def jam(level, room, blows):
+    """Blow a moth into cogs; return the light, objects and spoken phrases.
+
+    Each blow is the place of the seed and of the moth just before the puff.
+    """
+    # forget the objects of the title, or its moth may be counted here
+    enter = START + [f"+1 poke {a:x} 0" for a in range(0x3C00, 0x3D00, 16)]
+    enter += [poke("level", level)] + place(room - 1, 0x170, 92, 16)
+    enter += ["+30000000 peek 3c00 256"]
+    objects = run(enter + ["+1 quit"])[0][-1]
+    moth = 0x3C00 + objects[::16].index(7) * 16
+    speech = "speech" in sym.NAME
+    script = enter + [poke("motes_needed", 3)]
+    for seed, (moth_x, moth_y) in blows:
+        for frame in range(12):
+            script += place(None, *seed, 0) + [poke("settle", 0)]
+            if frame < 3:  # the game may be about to overwrite it
+                for i, value in enumerate((moth_x & 255, moth_x >> 8, moth_y)):
+                    script += [f"+1 poke {moth + 1 + i:x} {value:x}"]
+            script += [poke("grace", 0), poke("dead", 0), poke("puffing", 5)]
+            script += ["+180000 peek 0 1"]
+        for _ in range(20):  # wait, protected, until the sound is over
+            script += place(None, *seed, 0) + [poke("settle", 0)]
+            script += [poke("grace", 60), "+400000 peek 0 1"]
+        script += [peek("nmotes"), "+0 peek 3c00 256"]
+    script += ["+1 speech"] * speech + ["+1 quit"]
+    result = subprocess.run(
+        sym.EMU,
+        input="\n".join(script) + "\n",
+        capture_output=True,
+        text=True,
+        timeout=55,
+    )
+    lines = result.stdout.splitlines()
+    steps = []
+    for line in lines:
+        if line.count(" ") > 200:
+            steps.append([int(v, 16) for v in line.split(":")[1].split()])
+        elif f" {LABELS['nmotes']:x}: " in line:
+            steps.append(int(line.split(":")[1], 16))
+    sounds = []
+    if speech:
+        line = next(line for line in lines if "speech:" in line)
+        sounds = [name for name, _ in spoken_phrases(line)[0]][2:]
+    # after the first look at the room, the light and objects take turns
+    light = steps[1::2]
+    left = [(o[::16].count(6), o[::16].count(7)) for o in steps[2::2]]
+    return light, left, sounds
+
+
+def check_jam():
+    """A moth blown into a cog must stop it, and only count in level 5."""
+    speech = "speech" in sym.NAME
+    plain = jam(3, 10, [((240, 60), (276, 60))])
+    last = jam(
+        4,
+        0,
+        [
+            ((60, 60), (100, 60)),
+            ((320, 60), (280, 60)),
+            ((188, 165), (188, 128)),
+        ],
+    )
+    passed = plain == ([0], [(0, 0)], ["jam"] * speech) and last == (
+        [1, 2, 3],
+        [(2, 1), (1, 1), (0, 0)],
+        ["jam", "jam", "jam", "bed_ready"] * speech,
+    )
+    return passed, (plain, last)
+
+
+def rooms(level):
+    """Return the numbers of the rooms of a level."""
+    return range(1 if level == 4 else 12)
+
+
+def check_title_moth():
+    """The moth on the title must keep flying, near the top."""
+    script = ["9000000 joy 00"] + ["+1000000 peek 3c00 256"] * 120
+    values, _ = run(script + ["+1 quit"])
+    index = values[0][::16].index(7)
+    track = [(word(v[index * 16 + 1:]), v[index * 16 + 3]) for v in values]
+    x, y = zip(*track)
+    passed = max(x) - min(x) > 100 and max(y) - min(y) > 10
+    passed = passed and min(y) >= 20 and max(y) + 14 < 84
+    passed = passed and min(x) > 48 and max(x) + 24 < 340
+    return passed, (min(x), max(x), min(y), max(y))
+
+
 def check_walls(level):
     """The seed must leave a room through its openings, and only those."""
     with open("src/rooms.min64x4") as file:
         source = file.read()
-    prefix = ("room", "water", "tower", "obs")[level]
+    prefix = ("room", "water", "tower", "obs", "boss")[level]
     # a doorway is open from y 64 to 179, a shaft from x 152 to 247
     beside_door = (24, 32, 40, 48, 56, 164, 172, 180, 188, 196, 204)
     beside_shaft = (6, 40, 80, 120, 136, 240, 256, 280, 320, 360)
@@ -472,7 +632,7 @@ def check_walls(level):
         return []
 
     with ThreadPoolExecutor(4) as pool:
-        jobs = [(room, name) for room in range(12) for name in pushes]
+        jobs = [(room, name) for room in rooms(level) for name in pushes]
         bad = sum(pool.map(lambda job: push(*job), jobs), [])
     return not bad, bad
 
@@ -492,7 +652,7 @@ def place(room, x, y, speed_x):
 def check_clean_screen(level):
     """In every room, all but the sprites must equal the clean background."""
     bad = []
-    for room in range(12):
+    for room in rooms(level):
         script = START + [poke("level", level)]
         if level or room != 8:
             # leave the room to the left through its right edge
@@ -540,7 +700,11 @@ CHECKS = {
     "hud": check_hud,
     "difficulty": check_difficulty,
     "levels": check_levels,
+    "level_select": check_level_select,
+    "monster_speed": check_monster_speed,
     "moth": check_moth,
+    "jam": check_jam,
+    "title_moth": check_title_moth,
     "key_bytes": check_key_bytes,
     "speech": check_speech,
     "puff": check_puff,
@@ -549,10 +713,12 @@ CHECKS = {
     "walls2": lambda: check_walls(1),
     "walls3": lambda: check_walls(2),
     "walls4": lambda: check_walls(3),
+    "walls5": lambda: check_walls(4),
     "clean_screen1": lambda: check_clean_screen(0),
     "clean_screen2": lambda: check_clean_screen(1),
     "clean_screen3": lambda: check_clean_screen(2),
     "clean_screen4": lambda: check_clean_screen(3),
+    "clean_screen5": lambda: check_clean_screen(4),
 }
 
 

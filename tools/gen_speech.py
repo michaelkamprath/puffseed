@@ -32,6 +32,7 @@ PHRASES = (
     ("level2", "The water works level.", 1.2),
     ("level3", "The clock tower level.", 1.35),
     ("level4", "The observatory level.", 1.2),
+    ("level5", "The great clockwork.", 1.3),
     ("rooted", "Your seed takes root.", 1.45),
     ("over", "The game|is over.", 1.3),
     ("won", "From one seed,|The garden blooms.", 1.4),
@@ -68,11 +69,21 @@ BED_NEEDS = lpc.tune(
     ((7, 182),) * 4 + ((0, 182),) * 2 + ((7, 136),) * 7 + ((5, 136), (3, 136)),
     ((600, 250), (1300, 300)),
 )
+# A cog breaks: a crack, a ring of metal, and a crash when its half has fallen.
+JAM = lpc.clatter(
+    ((11, 0), (8, 0))
+    + ((9, 210), (9, 210), (8, 210), (7, 210), (6, 210), (5, 210), (4, 210))
+    + ((3, 210),) * 4 + ((2, 210),) * 9
+    + ((11, 0), (9, 0), (8, 70), (7, 70), (6, 0), (4, 0), (2, 0)),
+    ((1200, 500), (2600, 700)),
+    ((900, 120), (2300, 150)),
+)
 # Those before the puff are as important as a phrase, see SayMote in the game.
 SOUND_EFFECTS = {
     "bed_ready": BED_READY,
     "bed_needs": BED_NEEDS,
     "lost": LOST,
+    "jam": JAM,
     "puff": PUFF,
     "mote": MOTE,
 }
