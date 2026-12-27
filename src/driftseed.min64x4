@@ -4,14 +4,20 @@
 ; Guide a dandelion seed through a ruined clockwork greenhouse. Ride
 ; the steam, gather sun motes and plant yourself in the bed. Three levels.
 ;
+; Define SPEECH_ENABLED to build the version for the TMS5220 speech card.
+;
 ; Code and data: $8000-$EFFF.  RAM: ZERO_PAGE_APPS, $1000-$3FFF.
 ;   $1000-$3BBF  clean copy of the playfield (50 bytes x 224 rows)
 ;   $3C00-$3CFF  16 moving objects, 16 bytes each
 ;   $3D00-$3DFF  50 collision zones, 5 bytes each
+;   $3C00-$3DFF  also the background behind the plant that grows at the end
 ;   $3E00-$3E1F  collected-mote flags
 ; ------------------------------------------------------------------
 #include "machine.min64x4"
 #use-scope "joysticklib"
+#ifdef SPEECH_ENABLED
+#use-scope "speechlib"
+#endif
 
 VIEW      = $430C
 BGBUF     = $1000
@@ -19,6 +25,9 @@ OBJS      = $3C00
 ZONES     = $3D00
 MOTES     = $3E00
 MAXOBJ    = 16
+PLOT      = $3C00          ; saved background while the plant grows, 512 bytes:
+PLOT_TOP  = 142            ;   the objects and zones are not needed any more
+PLOT_ROWS = 64
 
 ; zone types (bit masks)
 Z_SOLID   = 1
@@ -46,6 +55,7 @@ V_SIDE    = 36
 V_DRAFT   = 24
 LEVELS    = 3
 SETTLE    = 50             ; frames on a surface before rooting
+GROWTIME  = 160            ; work units per row that the plant grows
 FRAMEROWS = 255            ; work units per frame, sets the game speed
 
 ; ------------------------------------------------------------------
@@ -174,7 +184,13 @@ start:          SPINIT
                 JPS joystick_init
                 CLZ keys_held CLB key_release CLB input_last CLB keys_tapped
                 CLW hiscore MIB 1,difficulty
+#ifdef SPEECH_ENABLED
+                CLB next_phrase JPS speech_init
+#endif
 title:          SPINIT
+#ifdef SPEECH_ENABLED
+                LDI SAY_TITLE JAS Say
+#endif
                 JPS ClearScreen
                 CLB nmotes CLB dead MIB 2,beetle_speed
                 MIV room_title,room_ptr JPS LoadRoomAt
@@ -228,6 +244,9 @@ start_level:    CLB nmotes CLB dead CLB won MBB puffs_max,puffs
                 LZB index,level_motes STB motes_needed
                 LZB index,level_beetles STB beetle_speed
                 LZB index,level_spiders STB spider_speed
+#ifdef SPEECH_ENABLED
+                LDZ index ADI SAY_LEVELS JAS Say
+#endif
                 MIV 60*16,player_x MIV 60*16,player_y CLZ player_vx CLZ player_vy
                 JPS EnterRoom
 
@@ -258,7 +277,11 @@ game_over:      JPS NewHigh
 game_won:       INB level CPI LEVELS BCS .finished
                   MIV 500,number JPS AddScore
                   LDB lives CPI 4 BCS .bloom INB lives
-  .bloom:         JPS DrawHud JPS ShowBloom
+  .bloom:         JPS DrawHud
+#ifdef SPEECH_ENABLED
+                  LDI SAY_ROOTED JAS Say
+#endif
+                  JPS GrowBloom
                   MIV text_rooted,text_ptr MIZ 13,text_column MIZ 88,row JPS DrawText
                   LDB level LL1 STZ index
                   LZB index,level_names STZ text_ptr INZ index LZB index,level_names STZ text_ptr+1
@@ -269,13 +292,52 @@ game_won:       INB level CPI LEVELS BCS .finished
   .finished:    MIV 1000,number JPS AddScore
                 LDB lives STZ count
   .bonus:       MIV 250,number JPS AddScore DEZ count BNE .bonus
-                JPS NewHigh JPS DrawHud JPS ShowBloom
+                JPS NewHigh JPS DrawHud
+#ifdef SPEECH_ENABLED
+                LDI SAY_WON JAS Say
+#endif
+                JPS GrowBloom
                 MIV text_won1,text_ptr MIZ 12,text_column MIZ 88,row JPS DrawText
                 MIV text_won2,text_ptr MIZ 8,text_column MIZ 104,row JPS DrawText
                 JPS WaitFire JPA title
 
-ShowBloom:      MBZ bed_column,arg1 MIZ 142,arg2 MIV p_bloom,gfx_ptr JPS DrawPic
-                JPA ShowBG
+; A plant rises from the bed, then its flower opens. Each step is drawn in the
+; background on a clean copy of the plot, then shown, so nothing flickers.
+GrowBloom:      JPS ShowBG                          ; the creatures leave
+                LDI 0 JAS CopyPlot
+                MIZ 2,count                         ; rows of the bud above the bed
+  .rise:        LDI 1 JAS CopyPlot
+                LDB bed_column ADI 1 STZ arg1
+                LDI PLOT_TOP+PLOT_ROWS SUZ count STZ arg2
+                MIV p_bud,gfx_ptr LDT gfx_ptr STZ sprite_width INV gfx_ptr INV gfx_ptr
+                MZZ count,rows_left JPS DrawRows
+                MIZ GROWTIME,frame_budget JPS ShowPlot
+                INZ count CIZ 51,count BNE .rise
+                MIZ FRAMEROWS,frame_budget JPS FrameWait
+                LDB bed_column ADI 2 STZ arg1 MIZ PLOT_TOP+7,arg2
+                MIV p_opening,gfx_ptr JPS DrawPic
+                MIZ FRAMEROWS,frame_budget JPS ShowPlot
+                MIZ 5,count
+  .open:        MIZ FRAMEROWS,frame_budget JPS FrameWait DEZ count BNE .open
+                LDI 1 JAS CopyPlot
+                MBZ bed_column,arg1 MIZ PLOT_TOP,arg2 MIV p_bloom,gfx_ptr JPS DrawPic
+                MIZ 1,frame_budget
+; shows the plot, then waits for the rest of frame_budget
+ShowPlot:       MBZ bed_column,rect_column MIZ PLOT_TOP,rect_y
+                MIZ 8,rect_columns MIZ PLOT_ROWS,rect_rows JPS Restore
+                JPA FrameWait
+
+; A = 0: saves the background of the plot above the bed, 1: puts it back
+CopyPlot:       STZ command
+                MIZ PLOT_TOP,row MBZ bed_column,arg1 MIV PLOT,object_ptr
+  .row:         JPS BgAddr MIZ 8,bytes_left
+  .col:         LDZ command CPI 0 BNE .put
+                  LDT background_ptr STT object_ptr JPA .next
+  .put:         LDT object_ptr STT background_ptr
+  .next:        INV background_ptr INV object_ptr DEZ bytes_left BNE .col
+                LDZ row ANI 3 CPI 0 BNE .nokey JPS PollKey
+  .nokey:       INZ row CIZ PLOT_TOP+PLOT_ROWS,row BNE .row
+                RTS
 
 ; asks for fire and waits until fire or escape is pressed
 WaitFire:       MIV text_continue,text_ptr MIZ 16,text_column MIZ 124,row JPS DrawText
@@ -307,7 +369,14 @@ AddScore:       LDZ number ADW score LDZ number+1 AD.B score+1
 ; Reads at most one PS/2 byte. Has to run about once per millisecond,
 ; so the drawing code calls it as well. Uses:
 ; key_index, keys_held, key_code, key_release, keys_tapped
-PollKey:        INK CPI $FF BEQ .rts
+; With speech, it also keeps the speech card supplied. That can take most of
+; a millisecond, so the keyboard is read before and after it.
+PollKey:
+#ifdef SPEECH_ENABLED
+                JPS ReadKey JPS FeedSpeech
+ReadKey:
+#endif
+                INK CPI $FF BEQ .rts
                 CPI $E0 BEQ .rts
                 CPI $F0 BNE .code
                   MIB 1,key_release
@@ -327,6 +396,31 @@ keytab:         .byte $6B,K_LEFT, $74,K_RIGHT, $75,K_UP, $72,K_DOWN
                 .byte $1C,K_LEFT, $23,K_RIGHT, $1D,K_UP, $1B,K_DOWN
                 .byte $29,K_FIRE, $5A,K_FIRE, $4D,K_PAUSE, $76,K_ESC, 0
 
+#ifdef SPEECH_ENABLED
+; ------------------------------------------------------------------
+; Speech, for the TMS5220 card
+; ------------------------------------------------------------------
+; Speaks phrase A, one of the SAY_ numbers. Does not wait: it cuts short
+; what is being said, and FeedSpeech starts the phrase once that has ended.
+Say:            STB next_phrase JPA speech_cut_short
+
+; The sound of a puff, but never instead of a phrase
+SayPuff:        LDB next_phrase CPI 0 BNE .rts
+                JPS speech_is_talking CPI 0 BNE .rts
+                MIB SAY_PUFF,next_phrase
+  .rts:         RTS
+
+; Sends the card more data when it needs some, and starts the next phrase
+FeedSpeech:     JPS speech_update_buffer
+                LDB next_phrase CPI 0 BEQ .rts
+                JPS speech_is_talking CPI 0 BNE .rts
+                LDB next_phrase LL2 STZ key_index CLB next_phrase
+                LZB key_index,phrase_table+2 PHS LZB key_index,phrase_table+3 PHS   ; end
+                LZB key_index,phrase_table PHS LZB key_index,phrase_table+1 PHS     ; start
+                JPS speech_start PLS2 PLS2
+  .rts:         RTS
+#endif
+
 ; input_held = switches and keys held, input_pressed = pressed since the
 ; last call
 ReadPad:        JPS PollKey
@@ -338,7 +432,11 @@ ReadPad:        JPS PollKey
 
 ; Burns the rest of the frame while watching the keyboard
 FrameWait:      JPS PollKey
+#ifdef SPEECH_ENABLED
+                MIZ 26,temp                         ; FeedSpeech takes the rest
+#else
                 MIZ 31,temp
+#endif
   .spin:        NOP DEZ temp BNE .spin
                 DEZ frame_budget BNE FrameWait
                 RTS
@@ -414,6 +512,9 @@ MovePlayer:     JPS PlayerBox JPS CheckZones
                 LDB input_pressed ANI K_FIRE CPI 0 BEQ .nopuff
                 LDB puffs CPI 0 BEQ .nopuff
                   DEB puffs MIB 1,hud MIB 10,puffing
+#ifdef SPEECH_ENABLED
+                  JPS SayPuff
+#endif
                   MIZ V_PUFF,player_vy
   .nopuff:
                 ; move in x, undo when it hits something solid
@@ -446,6 +547,9 @@ TouchBed:       LDB nmotes CPB motes_needed BCC .more
                   MIB 1,won RTS
   .more:        LDB bedmsg CPI 0 BNE .rts
                   MIB 1,bedmsg
+#ifdef SPEECH_ENABLED
+                  LDI SAY_BED_NEEDS JAS Say
+#endif
                   MIV text_bed_needs,text_ptr MIZ 12,text_column MIZ 72,row JPA DrawText
   .rts:         RTS
 
@@ -476,6 +580,12 @@ ErasePlayer:    LDB player_old_column CPI $FF BEQ .rts
 
 ; The seed withers or takes root, then starts again at the last entrance
 LoseSeed:       CLB dead DEB lives MIB 1,hud
+#ifdef SPEECH_ENABLED
+                LDB lives CPI 0 BEQ .last
+                  LDI SAY_LOST JAS Say JPA .said
+  .last:        LDI SAY_OVER JAS Say
+  .said:
+#endif
                 MIZ 36,anim_timer
   .anim:        MIZ FRAMEROWS,frame_budget
                 LDZ anim_timer ANI 4 CPI 0 BEQ .off
@@ -493,16 +603,22 @@ LoseSeed:       CLB dead DEB lives MIB 1,hud
   .full:        MIB 60,grace CLB settle CLB puffing
                 JPA PlayerBox
 
-; Leaving through an edge loads the next room
+; Leaving through an open side loads the next room. A closed side has to be
+; checked for: the walls are thin, and the edge is reached before they are.
 CheckExits:     LDB dead CPI 0 BNE .rts
-                LDZ player_pixel_x+1 CPI 0 BNE .far
+                LDZ player_pixel_x+1 CPI 2 BCS .left        ; moved past 0
+                CPI 0 BNE .far
                   CIZ 3,player_pixel_x BCS .vert
+  .left:          LDB room_sides ANI 1 CPI 0 BEQ .vert
                   DEB roomno MIV 362*16,player_x JPA EnterRoom
   .far:         CIZ 112,player_pixel_x BCC .vert      ; 368 = $170
+                  LDB room_sides ANI 2 CPI 0 BEQ .vert
                   INB roomno MIV 6*16,player_x JPA EnterRoom
   .vert:        CIZ 18,player_pixel_y BCS .notup
+                  LDB room_sides ANI 4 CPI 0 BEQ .rts
                   LDI 4 SU.B roomno MIV 206*16,player_y MIZ V_RISE,player_vy JPA EnterRoom
   .notup:       CIZ 214,player_pixel_y BCC .rts
+                  LDB room_sides ANI 8 CPI 0 BEQ .rts
                   LDI 4 AD.B roomno MIV 22*16,player_y JPA EnterRoom
   .rts:         RTS
 
@@ -574,13 +690,15 @@ CmdPic:         LDZ arg0 LL1 STZ index
                 LZB index,pictab STZ gfx_ptr INZ index LZB index,pictab STZ gfx_ptr+1
 ; Copies the picture at gfx_ptr to column arg1, line arg2 of the background
 DrawPic:        LDT gfx_ptr STZ sprite_width INV gfx_ptr LDT gfx_ptr STZ rows_left INV gfx_ptr
-                MZZ arg2,row
+; the same for a part: sprite_width and rows_left set, gfx_ptr at the first row
+DrawRows:       MZZ arg2,row
   .row:         JPS BgAddr MZZ sprite_width,bytes_left
   .col:         LDT gfx_ptr STZ value INV gfx_ptr
                 LDT gfx_ptr NOT ANT background_ptr ORZ value STT background_ptr INV gfx_ptr
                 INV background_ptr
                 DEZ bytes_left BNE .col
-                INZ row DEZ rows_left BNE .row
+                LDZ row ANI 3 CPI 0 BNE .nokey JPS PollKey
+  .nokey:       INZ row DEZ rows_left BNE .row
                 JPA PollKey
 pictab:         .2byte p_fern,p_can,p_lamp,p_moon,p_web,p_vine,p_logo,p_bed
 
@@ -590,7 +708,8 @@ CmdFill:        LDZ arg0 LL3 STZ fill_pattern
   .row:         LDZ row ANI 7 ADZ fill_pattern STZ temp LZB temp,patterns STZ value
                 JPS BgAddr MZZ arg3,bytes_left
   .col:         LDZ value STT background_ptr INV background_ptr DEZ bytes_left BNE .col
-                INZ row DEZ arg4 BNE .row
+                LDZ row ANI 1 CPI 0 BNE .nokey JPS PollKey
+  .nokey:       INZ row DEZ arg4 BNE .row
                 JPA PollKey
 patterns:       .byte $00,$FF,$11,$00,$FF,$00,$44,$00     ; 0 wooden planks
                 .byte $FF,$01,$01,$01,$FF,$10,$10,$10     ; 1 bricks
@@ -612,7 +731,7 @@ AddZone:        LDB nzones STZ scratch LL2 ADZ scratch STZ zone_ptr MIZ BYTE1(ZO
                 INB nzones RTS
 
 ; Walls, floor and ceiling with openings where the room connects
-CmdEdges:       MZZ arg0,open_sides
+CmdEdges:       MZZ arg0,open_sides MZB arg0,room_sides
                 PHSV room_ptr
                 LDZ open_sides ANI 1 CPI 0 BEQ .left_closed MIV edge_left_open,room_ptr
                 JPA .draw_left
@@ -794,6 +913,11 @@ UpdateMote:     JPS TouchObj BNE .take
   .take:        MIZ 3,rect_columns MIZ 16,rect_rows JPS EraseObj
                 CLZ object_type LDI 1 SZP object_mote_id,BYTE1(MOTES)
                 INB nmotes
+#ifdef SPEECH_ENABLED
+                LDB nmotes CPB motes_needed BNE .not_ready
+                  LDI SAY_BED_READY JAS Say
+  .not_ready:
+#endif
                 INB puffs INB puffs
                 LDB puffs CPB puffs_max BCC .puffs_ok MBB puffs_max,puffs
   .puffs_ok:
@@ -900,7 +1024,7 @@ Restore:        LZP rect_y,BYTE1(tab_vlo) ADZ rect_column STZ video_ptr
                 MZZ rect_columns,bytes_left
   .col:         LDT background_ptr STT video_ptr INV background_ptr INZ video_ptr
                 DEZ bytes_left BNE .col
-                LDZ rect_y ANI 3 CPI 0 BNE .nokey JPS PollKey
+                LDZ rect_y ANI 1 CPI 0 BNE .nokey JPS PollKey
   .nokey:       INZ rect_y DEZ rect_rows BNE Restore
                 RTS
 
@@ -996,6 +1120,7 @@ motes_needed:       .byte 0          ; to bloom, from level_motes
 beetle_speed:       .byte 0          ; pixels per frame
 spider_speed:       .byte 0
 roomno:             .byte 0          ; 0 to 11, within the level
+room_sides:         .byte 0          ; open sides, from C_EDGES
 bed_column:         .byte 0
 grace:          .byte 0
 settle:         .byte 0
@@ -1016,7 +1141,14 @@ entry_x:            .2byte 0
 entry_y:            .2byte 0
 entry_vy:           .byte 0
 visited:            .fill 12,0
+#ifdef SPEECH_ENABLED
+next_phrase:        .byte 0          ; SAY_ number of the waiting phrase, 0 = none
+#endif
 
 #include "joysticklib.min64x4"
 #include "art.min64x4"
 #include "tables.min64x4"
+#ifdef SPEECH_ENABLED
+#include "speechlib.min64x4"
+#include "speech.min64x4"
+#endif

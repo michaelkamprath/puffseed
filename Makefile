@@ -1,9 +1,13 @@
 # make           both versions: build/driftseed.hex and build/driftseed-redux.hex
 # make original  only the Minimal 64x4 version
 # make redux     only the Minimal 64x4 Redux version
+# make speech    both versions with speech, for the TMS5220 speech card:
+#                build/driftseed-speech.hex and build/driftseed-redux-speech.hex
+# make speech-preview  WAV files of how the card will sound, in build/speech-preview
 # make art       regenerate the graphics and lookup tables
 # make test      run the checks and scripted playthroughs in the emulator, on both
-#                machines (or: make test-original, make test-redux)
+#                machines, without and with speech (or: make test-original,
+#                test-redux, test-original-speech, test-redux-speech)
 # make clean     delete everything built or downloaded, to rebuild from scratch
 # Send the HEX file for your machine with its 'receive' command.
 ISA_URL = https://raw.githubusercontent.com/michaelkamprath/bespokeasm/main/examples
@@ -12,17 +16,24 @@ CONFIG_REDUX ?= build/slu4-minimal-64x4-redux.yaml
 SRC = $(wildcard src/*.min64x4)
 ASM = bespokeasm compile -I src -n -p
 
+SPEECH = -D SPEECH_ENABLED
+HEX = -t intel_hex --pretty-print-output $@ src/driftseed.min64x4
+SYM = -t symbols --pretty-print-output $@ src/driftseed.min64x4
+
 all: original redux
 original: build/driftseed.hex
 redux: build/driftseed-redux.hex
-build/driftseed.hex: $(SRC) $(CONFIG)
-	$(ASM) -c $(CONFIG) -t intel_hex --pretty-print-output $@ src/driftseed.min64x4
-build/driftseed.sym: $(SRC) $(CONFIG)
-	$(ASM) -c $(CONFIG) -t symbols --pretty-print-output $@ src/driftseed.min64x4
-build/driftseed-redux.hex: $(SRC) $(CONFIG_REDUX)
-	$(ASM) -c $(CONFIG_REDUX) -t intel_hex --pretty-print-output $@ src/driftseed.min64x4
-build/driftseed-redux.sym: $(SRC) $(CONFIG_REDUX)
-	$(ASM) -c $(CONFIG_REDUX) -t symbols --pretty-print-output $@ src/driftseed.min64x4
+speech: build/driftseed-speech.hex build/driftseed-redux-speech.hex
+speech-preview:
+	python3 tools/lpc.py preview src/speech.min64x4 build/speech-preview
+build/driftseed.hex: $(SRC) $(CONFIG) ; $(ASM) -c $(CONFIG) $(HEX)
+build/driftseed.sym: $(SRC) $(CONFIG) ; $(ASM) -c $(CONFIG) $(SYM)
+build/driftseed-redux.hex: $(SRC) $(CONFIG_REDUX) ; $(ASM) -c $(CONFIG_REDUX) $(HEX)
+build/driftseed-redux.sym: $(SRC) $(CONFIG_REDUX) ; $(ASM) -c $(CONFIG_REDUX) $(SYM)
+build/driftseed-speech.hex: $(SRC) $(CONFIG) ; $(ASM) $(SPEECH) -c $(CONFIG) $(HEX)
+build/driftseed-speech.sym: $(SRC) $(CONFIG) ; $(ASM) $(SPEECH) -c $(CONFIG) $(SYM)
+build/driftseed-redux-speech.hex: $(SRC) $(CONFIG_REDUX) ; $(ASM) $(SPEECH) -c $(CONFIG_REDUX) $(HEX)
+build/driftseed-redux-speech.sym: $(SRC) $(CONFIG_REDUX) ; $(ASM) $(SPEECH) -c $(CONFIG_REDUX) $(SYM)
 build/%.yaml:
 	@mkdir -p build
 	curl -fsSL --max-time 60 -o $@.tmp $(ISA_URL)/$*/$*.yaml && mv $@.tmp $@
@@ -32,18 +43,26 @@ art:
 emu:
 	$(MAKE) -C tools/emu
 
-CHECKS = keyboard pause escape_quits gameover hud difficulty levels clean_screen1 clean_screen2 clean_screen3
+CHECKS = keyboard key_bytes pause escape_quits gameover hud difficulty levels walls1 walls2 walls3 clean_screen1 clean_screen2 clean_screen3
 # complete games: difficulty (0 easy, 1 normal, 2 hard) and the bot's random seed
+# The bot does not win every game. These are games it wins, to show that the
+# levels can be finished. Speech changes the timing, so it needs other seeds.
 GAMES = 0-1 1-1 1-2 2-1
+GAMES_SPEECH = 0-3 1-1 1-4 2-4
 TESTS = $(CHECKS:%=check-%) $(GAMES:%=play-%)
-test: test-original test-redux
+TESTS_SPEECH = $(CHECKS:%=check-%) check-speech check-puff $(GAMES_SPEECH:%=play-%)
+test: test-original test-redux test-original-speech test-redux-speech
 test-original: build/driftseed.hex build/driftseed.sym emu
 	@MACHINE=original $(MAKE) --no-print-directory -j 10 $(TESTS)
 test-redux: build/driftseed-redux.hex build/driftseed-redux.sym emu
 	@MACHINE=redux $(MAKE) --no-print-directory -j 10 $(TESTS)
+test-original-speech: build/driftseed-speech.hex build/driftseed-speech.sym emu
+	@MACHINE=original-speech $(MAKE) --no-print-directory -j 10 $(TESTS_SPEECH)
+test-redux-speech: build/driftseed-redux-speech.hex build/driftseed-redux-speech.sym emu
+	@MACHINE=redux-speech $(MAKE) --no-print-directory -j 10 $(TESTS_SPEECH)
 check-%: ; @python3 tests/checks.py $*
 play-%: ; @python3 tests/playbot.py $(word 2,$(subst -, ,$*)) $(word 1,$(subst -, ,$*))
 clean:
 	rm -rf build tests/__pycache__ tools/__pycache__
 	$(MAKE) -C tools/emu clean
-.PHONY: all original redux art emu test test-original test-redux clean
+.PHONY: all original redux speech speech-preview art emu test test-original test-redux test-original-speech test-redux-speech clean

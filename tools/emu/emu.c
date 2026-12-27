@@ -1,10 +1,12 @@
 /* Minimal 64x4 test emulator: runs the real microcode, one step per clock.
  *
- * emu <ucode.bin> <script> <file>... [-s hexaddr] [-stopos]
+ * emu <ucode.bin> <script> <file>... [-s hexaddr] [-stopos] [-speech]
  *   <file>    image to load: Intel HEX (*.hex), or raw binary as name.bin@hexaddr
  *   -s addr   start address (default: lowest address of the first file)
  *   -stopos   end the run when the program calls into 0xF000..0xF0FF. Use it
  *             when MinOS is not loaded. To use OS calls, load an OS image too.
+ *   -speech   fit the TMS5220 speech card at 0xFEC0. It consumes speech data
+ *             at the speed of the real one, but makes no sound.
  * <script> may be - for stdin: the machine waits for each line, so a test
  * program can peek at the state and decide what to press next.
  * Script lines (cycle counts are absolute, or +n after the previous line;
@@ -15,6 +17,10 @@
  *   <cycle> shot <file.pgm>     save the 400x240 viewport
  *   <cycle> poke <addr> <hex>   write a byte
  *   <cycle> peek <addr> <n>     print n bytes
+ *   <cycle> speech              print the speech data received since the last time:
+ *                               the bytes of each phrase, then "end" (complete),
+ *                               "cut" (ran out of data) or "talking"; then the
+ *                               number of writes the card would have missed
  *   <cycle> quit
  * The FLASH SSD is not modelled: 0x0000..0x0FFF is always RAM.
  */
@@ -32,6 +38,40 @@ typedef struct { uint64_t t; char cmd[8], a[160]; } Ev;
 static struct { uint64_t t; uint8_t b; } kq[20000]; static int nkq, ikq;
 static uint64_t lost;
 
+/* TMS5220 speech card, Speak External only. 8 kHz, a frame is 200 samples. */
+enum { FRAME=200000, SPK_BUSY=200 };
+static struct { int fitted, external, talk, stop, irq, n, bit; uint8_t fifo[16];
+  uint64_t busy, frame; unsigned missed; char *log; size_t len, cap; } spk;
+static void spk_log(const char *s){
+  size_t n=strlen(s); if(spk.len+n+1>spk.cap){ spk.cap=2*(spk.len+n+1); spk.log=realloc(spk.log,spk.cap); if(!spk.log)exit(1); }
+  strcpy(spk.log+spk.len,s); spk.len+=n;
+}
+static void spk_end(const char *s){ spk.external=spk.talk=spk.stop=0; spk.irq=1; spk_log(s); }
+static int spk_bits(int k){
+  int v=0; while(k--&&spk.n){ v=v<<1|(spk.fifo[0]>>spk.bit&1);
+    if(++spk.bit==8){ spk.bit=0; memmove(spk.fifo,spk.fifo+1,15); if(--spk.n==8)spk.irq=1; } }
+  return v;
+}
+static void spk_frame(uint64_t cyc){
+  spk.frame=cyc+FRAME; if(spk.stop){spk_end(" end");return;}
+  int e=spk_bits(4); if(e==15&&spk.n>=0){spk.stop=1;return;}
+  if(e){ int rep=spk_bits(1), pitch=spk_bits(6); if(!rep)spk_bits(pitch?39:18); }
+  if(!spk.n)spk_end(" cut");
+}
+static void spk_write(int reg,uint8_t b,uint64_t cyc){
+  if(reg>1)return;
+  if(cyc<spk.busy){spk.missed++;return;}
+  spk.busy=cyc+SPK_BUSY;
+  if(reg==1){spk.irq=0;return;}
+  if(!spk.external){ if((b&0x70)==0x60){spk.external=1;spk.n=spk.bit=0;spk_log(" ");} return; }
+  if(spk.n==16){spk.missed++;return;}
+  char s[3]; sprintf(s,"%02x",b); spk_log(s); spk.fifo[spk.n++]=b;
+  if(spk.n==9&&!spk.talk){spk.talk=1;spk.frame=cyc+FRAME/2;}
+}
+static uint8_t spk_read(int reg,uint64_t cyc){
+  if(reg==1)return spk.talk<<7|(spk.n<=8)<<6|(spk.n==0)<<5;
+  return (cyc<spk.busy)|(!spk.irq)<<1|(cyc<spk.busy)<<2;
+}
 static void shot(const char *fn){
   FILE *f=fopen(fn,"wb"); if(!f){perror(fn);exit(1);} fprintf(f,"P5\n400 240\n255\n");
   for(int y=0;y<240;y++)for(int x=0;x<400;x++)
@@ -50,12 +90,13 @@ static int loadfile(char*fn){
   printf("%s: %04x..%04x (%d bytes)\n",fn,lo,hi,hi-lo+1); fflush(stdout); return lo;
 }
 int main(int c,char**v){
-  if(c<4){fprintf(stderr,"usage: emu ucode.bin script file.hex|file.bin@addr ... [-s addr] [-stopos]\n");return 2;}
+  if(c<4){fprintf(stderr,"usage: emu ucode.bin script file.hex|file.bin@addr ... [-s addr] [-stopos] [-speech]\n");return 2;}
   FILE*f=fopen(v[1],"rb"); if(!f||fread(uc,1,sizeof uc,f)!=sizeof uc){fprintf(stderr,"ucode\n");return 2;} fclose(f);
   for(int i=0;i<65536;i++)ram[i]=(uint8_t)(i*73+(i>>8)*31); /* power-up garbage */
   int start=-1, stopos=0;
   for(int i=3;i<c;i++){
     if(!strcmp(v[i],"-stopos")){stopos=1;continue;}
+    if(!strcmp(v[i],"-speech")){spk.fitted=1;continue;}
     if(!strcmp(v[i],"-s")&&i+1<c){start=strtol(v[++i],0,16);continue;}
     int lo=loadfile(v[i]); if(start<0)start=lo;
   }
@@ -78,6 +119,8 @@ int main(int c,char**v){
       else if(!strcmp(e->cmd,"shot"))shot(e->a);
       else if(!strcmp(e->cmd,"poke")){sscanf(e->a,"%x %x",&a,&b);ram[a&65535]=b;}
       else if(!strcmp(e->cmd,"peek")){sscanf(e->a,"%x %u",&a,&b);printf("%llu %04x:",(unsigned long long)cyc,a);while(b--)printf(" %02x",ram[a++&65535]);puts("");fflush(stdout);}
+      else if(!strcmp(e->cmd,"speech")){printf("%llu speech:%s%s missed %u\n",(unsigned long long)cyc,spk.log?spk.log:"",spk.external?" talking":"",spk.missed);
+        fflush(stdout);spk.len=0;if(spk.log)*spk.log=0;}
       else if(!strcmp(e->cmd,"quit")){printf("done at %llu, lost key bytes %llu, pc %04x\n",(unsigned long long)cyc,(unsigned long long)lost,PC);return 0;}
     }
     while(ikq<nkq&&kq[ikq].t<=cyc){ if(kbd>=0)lost++; kbd=kq[ikq++].b; }
@@ -85,14 +128,16 @@ int main(int c,char**v){
     uint32_t w=uc[fl][IR][sc];
     if(stopos&&sc==0&&(MAR>>8)==0xf0){printf("OS call %04x at cycle %llu\n",MAR,(unsigned long long)cyc);return 0;}
     unsigned b2=(w&ES)?(uint8_t)~B:B, sum=A+b2+((w&EC)?1:0); uint8_t bus=0xff;
-    if(w&RO){ bus=ram[MAR]; if(MAR==0xfe70&&hasjoy)bus=(uint8_t)(~joy)&0x1f; }
+    if(w&RO){ bus=ram[MAR]; if(MAR==0xfe70&&hasjoy)bus=(uint8_t)(~joy)&0x1f;
+      if(spk.fitted&&(MAR&0xfffc)==0xfec0)bus=spk_read(MAR&3,cyc); }
     else if(w&AO)bus=A; else if(w&BO)bus=B; else if(w&COL)bus=PC; else if(w&COH)bus=PC>>8;
     else if(w&EO)bus=sum; else if((w&ES)&&!(w&EC))bus=A&B; else if((w&EC)&&!(w&ES))bus=A|B;
     else if(((w&IO)||((w&MZ)&&!(w&MIH)))&&(w&(BI|AI))){
       if(w&BI){bus=kbd<0?0xff:kbd;kbd=-1;} else if(uart>=0&&cyc>=uart_t){bus=uart;uart=-1;} }
     if((w&IO)&&(w&AO)){uart=A;uart_t=cyc+160;}  /* Redux: OUT waits for its own echo */
     uint16_t npc=PC,nmar=MAR;
-    if(w&RI)ram[MAR]=bus;
+    if(w&RI){ ram[MAR]=bus; if(spk.fitted&&(MAR&0xfffc)==0xfec0)spk_write(MAR&3,bus,cyc); }
+    if(spk.talk&&cyc>=spk.frame)spk_frame(cyc);
     if(w&CE)npc++; if(w&ME)nmar++;
     if(w&CIL)npc=(npc&0xff00)|bus; if(w&CIH)npc=(npc&0xff)|(bus<<8);
     if(w&MIL)nmar=(nmar&0xff00)|((w&MC)?(PC&0xff):bus);

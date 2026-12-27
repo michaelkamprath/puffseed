@@ -4,6 +4,7 @@
 Usage: checks.py <name>, where the names are the keys of CHECKS below.
 """
 
+import re
 import subprocess
 import sys
 
@@ -200,7 +201,7 @@ def check_levels():
     for _ in range(2):
         script += [
             poke("won", 1),
-            "+20000000 joy 10",
+            "+36000000 joy 10",  # after the plant has grown
             "+1000000 joy 00",
             peek("level", 1, 8000000),
             peek("roomno"),
@@ -218,6 +219,178 @@ def check_levels():
         and values[11] == values[12] != [0, 0]
     )
     return passed, (values, end)
+
+
+def check_key_bytes():
+    """No key byte may be lost while the title and the first room are drawn.
+
+    The keys arrive at changing moments, their bytes 1 ms apart.
+    """
+    script = ["1000 nojoy", "+6000000 key 29", "+400000 key f0 29"]
+    for i in range(400):
+        script += [f"+{40000 + i * 97} key 23", f"+{40000 + i * 61} key f0 23"]
+    _, end = run(script + ["+800000 quit"])
+    return "lost key bytes 0" in end, end
+
+
+def spoken_phrases(line):
+    """Return (phrase, how it ended) pairs and the missed write count.
+
+    The line is the emulator's answer to its speech command.
+    """
+    data = sym.load_memory()
+    phrases = {}
+    for name in LABELS:
+        if name.startswith("say_") and name + "_end" in LABELS:
+            start, end = LABELS[name], LABELS[name + "_end"]
+            phrases[name[4:]] = bytes(data[start:end])
+    words = line.split("speech:")[1].split()
+    missed = int(words[-1])
+    spoken = []
+    for sent, ending in zip(words[:-2:2], words[1:-2:2]):
+        sent = bytes.fromhex(sent)
+        names = [
+            name
+            for name, phrase in phrases.items()
+            if phrase == sent or ending != "end" and phrase.startswith(sent)
+        ]
+        spoken.append((names[0] if names else "garbage", ending))
+    return spoken, missed
+
+
+def check_speech():
+    """Every phrase must reach the card complete, and in time.
+
+    One is interrupted by the next, while keys are pressed.
+    """
+    second = 8000000
+    fire = ["+400000 key 29", "+400000 key f0 29"]
+    keys = ["+400000 key 23", "+400000 key f0 23"]
+    hover = [
+        poke("player_y", 192, delay=second // 4),
+        poke("player_y", 3, offset=1),
+        poke("settle", 0),
+        poke("grace", 60),
+    ] * 12
+    script = ["1000 nojoy", f"+{3 * second} peek 0 1"] + fire
+    script += keys * 25
+    script += [poke("dead", 1), poke("dead", 1, delay=second * 2)]
+    script += [poke("lives", 1), f"+{second * 4} peek 0 1"] + fire
+    script += [f"+{second} peek 0 1"] + fire + hover
+    for _ in range(3):
+        script += [poke("won", 1), f"+{second * 5} peek 0 1"] + fire + hover
+    script += [f"+{second} speech", peek("keys_held"), "+1 quit"]
+    result = subprocess.run(
+        sym.EMU,
+        input="\n".join(script) + "\n",
+        capture_output=True,
+        text=True,
+        timeout=55,
+    )
+    lines = result.stdout.splitlines()
+    line = next(line for line in lines if "speech:" in line)
+    spoken, missed = spoken_phrases(line)
+    expected = [
+        ("title", "end"),
+        ("level1", "end"),
+        ("lost", "end"),
+        ("over", "end"),
+        ("title", "cut"),
+        ("level1", "end"),
+        ("rooted", "end"),
+        ("level2", "end"),
+        ("rooted", "end"),
+        ("level3", "end"),
+        ("won", "end"),
+        ("title", "end"),
+    ]
+    good = spoken == expected and not missed
+    good = good and "lost key bytes 0" in lines[-1]
+    good = good and lines[-2].endswith(" 00")
+    return good, (spoken, missed, lines[-2:])
+
+
+def check_puff():
+    """A puff must be heard, but not cut a phrase short."""
+    second = 8000000
+    puff = ["+400000 key 29", "+400000 key f0 29"]
+    hover = [
+        poke("player_y", 192, delay=second // 4),
+        poke("player_y", 3, offset=1),
+        poke("settle", 0),
+        poke("grace", 60),
+    ] * 12
+    script = ["1000 nojoy", f"+{3 * second} peek 0 1"] + puff  # start
+    script += [f"+{second} peek 0 1"] + puff + hover  # during a phrase
+    script += (puff + hover[:8]) * 2
+    script += puff + [poke("won", 1), f"+{second * 4} speech", "+1 quit"]
+    result = subprocess.run(
+        sym.EMU,
+        input="\n".join(script) + "\n",
+        capture_output=True,
+        text=True,
+        timeout=55,
+    )
+    lines = result.stdout.splitlines()
+    line = next(line for line in lines if "speech:" in line)
+    spoken, missed = spoken_phrases(line)
+    names = [name for name, _ in spoken]
+    good = names == ["title", "level1", "puff", "puff", "puff", "rooted"]
+    good = good and not missed and "lost key bytes 0" in lines[-1]
+    endings = [ending for _, ending in spoken]
+    good = good and endings[1:4] == ["end"] * 3 and endings[5] == "end"
+    return good, (spoken, missed, lines[-1])
+
+
+def check_walls(level):
+    """The seed must leave a room through its open sides, and only those."""
+    with open("src/rooms.min64x4") as file:
+        source = file.read()
+    prefix = ("room", "water", "tower")[level]
+    # side: bit, neighbour, x, y, speeds x and y (pixels, 1/16 pixels)
+    pushes = {
+        "left": (1, -1, 14, 100, -60, 0),
+        "right": (2, 1, 356, 100, 60, 0),
+        "up": (4, -4, 188, 30, 0, -60),
+        "down": (8, 4, 188, 196, 0, 50),
+    }
+    bad = []
+    for room in range(12):
+        match = re.search(
+            rf"^{prefix}{room}:.*?C_EDGES,([\d+]+)", source, re.M | re.S
+        )
+        sides = sum(int(bit) for bit in match[1].split("+"))
+        for name, (bit, step, x, y, speed_x, speed_y) in pushes.items():
+            script = START + [poke("level", level)]
+            script += place(room - 1, 0x170, 92, 16)
+            script += [peek("roomno", 1, 9000000)]
+            script += place(None, x, y, speed_x)
+            for _ in range(12):
+                # hold the seed at speed, unharmed, for a few frames
+                script += [
+                    poke("grace", 60, delay=200000),
+                    poke("player_vx", speed_x),
+                    poke("player_vy", speed_y),
+                ]
+            script += [peek("roomno", 1, 200000), "+1 quit"]
+            values, _ = run(script)
+            before, after = values[-2:]
+            expected = room + step if sides & bit else room
+            if before != [room] or after != [expected]:
+                bad.append((room, name, before, after))
+    return not bad, bad
+
+
+def place(room, x, y, speed_x):
+    """Return commands that move the seed, and set the current room."""
+    script = [] if room is None else [poke("roomno", room)]
+    return script + [
+        poke("player_x", x * 16),
+        poke("player_x", x * 16 >> 8, offset=1),
+        poke("player_y", y * 16),
+        poke("player_y", y * 16 >> 8, offset=1),
+        poke("player_vx", speed_x),
+    ]
 
 
 def check_clean_screen(level):
@@ -271,6 +444,12 @@ CHECKS = {
     "hud": check_hud,
     "difficulty": check_difficulty,
     "levels": check_levels,
+    "key_bytes": check_key_bytes,
+    "speech": check_speech,
+    "puff": check_puff,
+    "walls1": lambda: check_walls(0),
+    "walls2": lambda: check_walls(1),
+    "walls3": lambda: check_walls(2),
     "clean_screen1": lambda: check_clean_screen(0),
     "clean_screen2": lambda: check_clean_screen(1),
     "clean_screen3": lambda: check_clean_screen(2),

@@ -15,8 +15,9 @@ Files load as Intel HEX, or as raw binary with `name.bin@8000`. Several can be g
 | `joy 08` / `nojoy` | joystick switches at `$FE70`, 1 = closed / remove the adapter |
 | `shot a.pgm` | save the 400x240 viewport |
 | `peek 3c00 16`, `poke 3c00 ff` | read or write RAM |
+| `speech` | with `-speech`: the data the speech card received since the last time, phrase by phrase, each followed by `end` (complete), `cut` (ran out of data) or `talking`; then the number of writes the card would have missed |
 | `quit` | stop, reporting PS/2 bytes the program was too slow to read |
 
 A count may be written `+80000`, meaning after the previous line. With `-` as the script, commands come from stdin and the machine waits for each one, so another program can play interactively. The script should end with `quit`.
 
-Limits: no FLASH SSD or bank switching, UART, sound, or other expansion cards, and no real-time window. MinOS is not included; `-stopos` ends the run at the first OS call. RAM starts filled with garbage, as on the real machine.
+Limits: no FLASH SSD or bank switching, UART, sound, or other expansion cards (except that `-speech` fits a silent TMS5220 speech card at `$FEC0`, which consumes data at the speed of the real one; its bus timing is approximate), and no real-time window. MinOS is not included; `-stopos` ends the run at the first OS call. RAM starts filled with garbage, as on the real machine.

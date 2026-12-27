@@ -315,12 +315,39 @@ c = Canvas(64, 24)
 c.frame(0, 10, 64, 14, lambda x, y: y in (14, 19) or (x % 16 == 8))
 c.box(3, 6, 58, 4, lambda x, y: (x * 7 + y * 5) % 3 != 0)
 emit("p_bed", c)
+
+
+def stem(c, x, y):
+    """Draw the stem and leaves; x, y is the middle of the flower."""
+    c.line(x - 0.5, y + 9, x - 0.5, y + 42)
+    c.line(x + 0.5, y + 9, x + 0.5, y + 42)
+    for s in (-1, 1):
+        c.ell(x + s * 10, y + 31 - s * 3, 9, 4, half)
+
+
+# the bud that rises from the bed; its rows 0-49 are rows 14-63 of p_bloom
+c = Canvas(48, 50)
+stem(c, 23.5, 7)
+c.ell(23.5, 10, 4.5, 7, half)
+c.line(19, 12, 23, 17)
+c.line(28, 12, 24, 17)
+emit("p_bud", c)
+# the flower half open, drawn over the bud
+c = Canvas(32, 28)
+for i in range(10):
+    a = math.radians(i * 36)
+    c.ell(
+        15.5 + math.cos(a) * 9,
+        13.5 + math.sin(a) * 8,
+        4,
+        4,
+        quarter if i & 1 else None,
+    )
+c.ell(15.5, 13.5, 6, 5.5, half)
+emit("p_opening", c)
 # the finished bloom
 c = Canvas(64, 64)
-c.line(31, 30, 31, 63)
-c.line(32, 30, 32, 63)
-for s in (-1, 1):
-    c.ell(31.5 + s * 10, 52 - s * 3, 9, 4, half)
+stem(c, 31.5, 21)
 for i in range(14):
     a = math.radians(i * 360 / 14)
     c.ell(

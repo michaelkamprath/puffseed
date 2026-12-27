@@ -29,12 +29,14 @@ Choose the difficulty on the title screen with left and right. It sets how many 
 
 ## Build and run
 
-Each GitHub release has ready-made HEX files for both machines: `driftseed.<version>.hex` for the Minimal 64x4 and `driftseed-redux.<version>.hex` for the Minimal 64x4 Redux. To build them yourself:
+Each GitHub release has ready-made HEX files for both machines: `driftseed.<version>.hex` for the Minimal 64x4 and `driftseed-redux.<version>.hex` for the Minimal 64x4 Redux. The files with `-speech` in their name are for machines with the speech card, see [Speech](#speech). To build them yourself:
 
 ```
     make            # both versions
     make original   # build/driftseed.hex, for the Minimal 64x4
     make redux      # build/driftseed-redux.hex, for the Minimal 64x4 Redux
+    make speech     # the same two with speech: build/driftseed-speech.hex
+                    # and build/driftseed-redux-speech.hex
 ```
 
 `make clean` deletes everything that was built or downloaded, so the next build starts from scratch and needs a network connection.
@@ -45,7 +47,7 @@ Both are built from the same source. `src/machine.min64x4` maps the instructions
 
 | Memory | Use |
 |---|---|
-| `$8000-$D7FF` | code, rooms, graphics, lookup tables (22 KB; `$D800-$EFFF` is free) |
+| `$8000-$DBFF` | code, rooms, graphics, lookup tables (23 KB; `$DC00-$EFFF` is free) |
 | `$1000-$3E1F` | clean playfield copy, objects, collision zones, mote flags |
 | `$00-$3D` | zero page variables, within `ZERO_PAGE_APPS` |
 
@@ -55,9 +57,21 @@ Both are built from the same source. `src/machine.min64x4` maps the instructions
 - `tools/gen_art.py` - draws all graphics and writes the tables (`make art`).
 - `src/joysticklib.min64x4` - copied from minimal-64x4-expansion-cards.
 
+## Speech
+
+With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-expansion-cards/tree/main/speech-synthesizer) at `$FEC0`, the game can announce the levels and what happens to your seed, and each puff makes a soft hiss. This is a separate build, made by defining the symbol `SPEECH_ENABLED` (`-D SPEECH_ENABLED`, which `make speech` does). It needs the card: without one it can wait forever for an answer. The normal build contains no speech code or data, and never touches the card.
+
+- `src/speechlib.min64x4` - the card's library, copied from minimal-64x4-expansion-cards. Its changes are listed at the top.
+- `src/speech.min64x4` - the phrases as TMS5220 data (3 KB), written by `tools/gen_speech.py`. The build does not need that script or its requirements.
+- `tools/gen_speech.py` - speaks the phrases with [Piper](https://github.com/OHF-Voice/piper1-gpl) and converts them. To use another voice or your own recordings, put WAV files in its folder; see the top of the script. The puff is made there too, from a list of loudness values (`PUFF`). The script can also redo single phrases and leave the others as they are.
+- `make speech-preview` - writes WAV files of how the card will say each phrase to `build/speech-preview`.
+- `tools/lpc.py` - converts any WAV file to TMS5220 data, and back to a WAV file that sounds like the card.
+
+The speech version uses `$8000-$ED83`, and 5 bytes of `ZERO_PAGE_LIBS`.
+
 ## Tests
 
-`make test` runs both versions of the game in the emulator in [`tools/emu`](tools/emu/), including complete joystick-only games through all three levels on every difficulty. The emulator is not tied to this game.
+`make test` runs both versions of the game, without and with speech, in the emulator in [`tools/emu`](tools/emu/), including complete joystick-only games through all three levels on every difficulty. The emulator can stand in for the speech card and check that every phrase arrives complete and in time, but it makes no sound. It is not tied to this game.
 
 ## License and credits
 
@@ -65,3 +79,4 @@ Driftseed is released under the [MIT license](LICENSE).
 
 - Glider, by John Calhoun, is the main inspiration for the game. [Glider 4](https://github.com/softdorothy/Glider4) is MIT licensed, Copyright (c) 2016 softdorothy.
 - The [Minimal 64x4](https://github.com/slu4coder/Minimal-64x4-Home-Computer) was designed by Carsten Herting (slu4). The emulator build downloads his microcode tables from that repository; they are not included here and this license does not cover them.
+- The speech was made with the Piper voice [en_US-norman-medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/norman/medium), trained on public domain recordings. The TMS5220 tables in `tools/lpc.py` are from the [MAME](https://github.com/mamedev/mame) project (BSD-3-Clause; Frank Palazzolo, Couriersud, Jonathan Gevaryahu).
