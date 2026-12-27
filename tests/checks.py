@@ -13,6 +13,7 @@ sys.path.insert(0, "tools")
 import sym  # noqa: E402
 
 LABELS = sym.load()
+ZONES = 0x3D00
 START = ["9000000 joy 10", "+800000 joy 00", "+6000000 peek 0 1"]
 
 
@@ -649,6 +650,43 @@ def place(room, x, y, speed_x):
     ]
 
 
+def check_entrances(level):
+    """Nothing solid may be where the seed appears when it enters a room.
+
+    It could not move there, and would come back to the same place.
+    """
+    # the hit box, x in steps of 2 pixels, for each open side: the seed can
+    # come in at any height of a doorway, and anywhere across a shaft
+    boxes = {
+        "left": (1, 6, 12, 64, 179),
+        "right": (2, 184, 190, 64, 179),
+        "up": (4, 76, 123, 25, 42),
+        "down": (8, 76, 123, 209, 226),
+    }
+    bad = []
+    for room in rooms(level):
+        script = START + [poke("level", level)]
+        script += place(room - 1, 0x170, 92, 16)
+        script += [
+            peek("roomno", 1, 9000000),
+            peek("room_sides"),
+            peek("nzones"),
+            f"+0 peek {ZONES:x} 160",
+            "+1 quit",
+        ]
+        values, _ = run(script)
+        shown, sides, count, zones = values[-4:]
+        if shown != [room]:
+            bad.append((room, "not shown", shown))
+        for name, (bit, left, right, top, bottom) in boxes.items():
+            for i in range(0, count[0] * 5 if sides[0] & bit else 0, 5):
+                kind, x1, x2, y1, y2 = zones[i: i + 5]
+                across = x1 <= right and x2 >= left
+                if kind == 1 and across and y1 <= bottom and y2 >= top:
+                    bad.append((room, name, x1, x2, y1, y2))
+    return not bad, bad
+
+
 def dirty_bytes(screen, background, objects, player, count):
     """Return where the screen differs from the background, beside sprites."""
     free = [[True] * 50 for _ in range(240)]
@@ -723,6 +761,10 @@ CHECKS = {
     "walls3": lambda: check_walls(2),
     "walls4": lambda: check_walls(3),
     "walls5": lambda: check_walls(4),
+    "entrances1": lambda: check_entrances(0),
+    "entrances2": lambda: check_entrances(1),
+    "entrances3": lambda: check_entrances(2),
+    "entrances4": lambda: check_entrances(3),
     "clean_screen1": lambda: check_clean_screen(0),
     "clean_screen2": lambda: check_clean_screen(1),
     "clean_screen3": lambda: check_clean_screen(2),

@@ -43,6 +43,7 @@ The language and both instruction sets are documented in the `docs/` folder of [
 
 - `src/rooms.min64x4` explains the maps and commands. `C_EDGES` sets which sides are open; `CheckExits` relies on it, and the `walls` checks test every side of every room.
 - Leave gaps the seed can pass: a puff lifts it a good distance, so low passages with thorns are harder than they look. Keep beetles out of the shafts. The bot does not dodge, so where it often loses a seed, look whether a creature guards the only way.
+- Keep blocks out of columns 0 to 3 and 46 to 49 at the height of an open side door, and out of the mouth of a shaft. The seed would appear inside the block, stuck, and come back there after every loss. The `entrances` checks look for this.
 - After changing a room, update its route in `ROUTES` in `tests/playbot.py`.
 
 ## Graphics

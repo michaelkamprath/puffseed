@@ -191,7 +191,7 @@ water0:     .byte C_BACK,SKY, C_EDGES,2                         ; the roof tanks
             .byte C_DRIP,28,24,220, C_MOTE,0,148,120, C_MOTE,1,40,196, C_END
 water1:     .byte C_BACK,SKY, C_EDGES,1+2+8                     ; the overflow
             .byte C_STEAM,23,80,239, C_DRIP,14,24,220, C_DRIP,38,24,220
-            .byte C_BLOCK,0,2,150,8,8, C_PIC,P_CAN,3,126, C_THORN,34,212,3
+            .byte C_BLOCK,0,4,150,6,8, C_PIC,P_CAN,5,126, C_THORN,34,212,3
             .byte C_HANG,32,24,3, C_MOTE,2,48,110, C_MOTE,3,176,190, C_END
 water2:     .byte C_BACK,PIPE, C_EDGES,1+2                      ; standpipes
             .byte C_STEAM,8,60,227, C_STEAM,24,60,227, C_BLOCK,7,16,24,3,90
