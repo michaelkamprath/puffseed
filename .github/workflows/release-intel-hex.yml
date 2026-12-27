@@ -1,0 +1,48 @@
+name: Publish Intel HEX Release Assets
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+
+    steps:
+      # A release event checks out the release's tag
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install BespokeASM
+        run: pip install "git+https://github.com/michaelkamprath/bespokeasm.git"
+
+      - name: Build Intel HEX assets
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+
+          make original redux
+          test -s build/driftseed.hex
+          test -s build/driftseed-redux.hex
+
+          # a tag may contain slashes, a file name may not
+          version="${RELEASE_TAG//\//-}"
+          mkdir -p dist
+          cp build/driftseed.hex "dist/driftseed.${version}.hex"
+          cp build/driftseed-redux.hex "dist/driftseed-redux.${version}.hex"
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
+          files: dist/*.hex

@@ -1,0 +1,1022 @@
+; ------------------------------------------------------------------
+; DRIFTSEED - an original game for the Minimal 64x4 and 64x4 Redux
+;
+; Guide a dandelion seed through a ruined clockwork greenhouse. Ride
+; the steam, gather sun motes and plant yourself in the bed. Three levels.
+;
+; Code and data: $8000-$EFFF.  RAM: ZERO_PAGE_APPS, $1000-$3FFF.
+;   $1000-$3BBF  clean copy of the playfield (50 bytes x 224 rows)
+;   $3C00-$3CFF  16 moving objects, 16 bytes each
+;   $3D00-$3DFF  50 collision zones, 5 bytes each
+;   $3E00-$3E1F  collected-mote flags
+; ------------------------------------------------------------------
+#include "machine.min64x4"
+#use-scope "joysticklib"
+
+VIEW      = $430C
+BGBUF     = $1000
+OBJS      = $3C00
+ZONES     = $3D00
+MOTES     = $3E00
+MAXOBJ    = 16
+
+; zone types (bit masks)
+Z_SOLID   = 1
+Z_THORN   = 2
+Z_STEAM   = 4
+Z_LEFT    = 8
+Z_RIGHT   = 16
+Z_BED     = 32
+
+; key and joystick bits
+K_UP      = 1
+K_DOWN    = 2
+K_LEFT    = 4
+K_RIGHT   = 8
+K_FIRE    = 16
+K_PAUSE   = 32
+K_ESC     = 64
+
+; tuning, speeds in 1/16 pixel per frame
+V_FALL    = 15
+V_DIVE    = 50
+V_RISE    = $DE            ; -34
+V_PUFF    = $D0            ; -48
+V_SIDE    = 36
+V_DRAFT   = 24
+LEVELS    = 3
+SETTLE    = 50             ; frames on a surface before rooting
+FRAMEROWS = 255            ; work units per frame, sets the game speed
+
+; ------------------------------------------------------------------
+; Zero page variables
+;
+; Muted, so nothing is loaded into the zero page: no variable has a
+; defined value until the program sets it.
+;
+; The game needs more than the 64 bytes of ZERO_PAGE_APPS, so three
+; groups share the first 12 bytes. Their users never run at the same time:
+;   drawing sprites / building a room / moving, text and score
+; Repeating an .org like this is an overlap error in normal code. It is
+; allowed here only because the declarations are muted. BespokeASM does
+; not check that the sharing is safe, so take care when adding to a group.
+; ------------------------------------------------------------------
+.memzone ZERO_PAGE_APPS
+#mute
+; ---- shared, use 1: DrawSprite and Restore
+.org 0 "ZERO_PAGE_APPS"
+sprite_x:           .2byte 0
+carry_data:         .byte 0          ; shift carries: data, mask
+carry_mask:         .byte 0
+sprite_y:           .byte 0
+sprite_height:      .byte 0
+new_column:         .byte 0
+old_column:         .byte 0          ; $FF = not drawn
+old_y:              .byte 0
+; the rectangle for Restore, set when the sprite_x and carry_ values are
+; no longer needed
+.org 0 "ZERO_PAGE_APPS"
+rect_column:        .byte 0          ; column, y, columns, rows
+rect_y:             .byte 0
+rect_columns:       .byte 0
+rect_rows:          .byte 0
+
+; ---- shared, use 2: the room interpreter
+.org 0 "ZERO_PAGE_APPS"
+room_ptr:           .2byte 0         ; room data pointer
+arg0:               .byte 0          ; command arguments, have to stay in this order
+arg1:               .byte 0
+arg2:               .byte 0
+arg3:               .byte 0
+arg4:               .byte 0
+fill_pattern:       .byte 0
+zone_left:          .byte 0          ; new zone
+zone_right:         .byte 0
+zone_top:           .byte 0
+zone_bottom:        .byte 0
+
+; ---- shared, use 3: MovePlayer, or printing text and adding score
+.org 9 "ZERO_PAGE_APPS"
+ease_target:        .byte 0          ; Ease: target, value, step
+ease_value:         .byte 0
+ease_step:          .byte 0
+.org 9 "ZERO_PAGE_APPS"
+saved_position:     .2byte 0         ; position before a move, set after Ease
+.org 9 "ZERO_PAGE_APPS"
+number:             .2byte 0         ; number to print or add
+text_column:        .byte 0          ; text column (used while saved_position is live)
+
+; ---- not shared between the groups above
+.org 12 "ZERO_PAGE_APPS"
+gfx_ptr:            .2byte 0         ; graphics data pointer
+video_ptr:
+zone_ptr:
+object_ptr:         .2byte 0
+background_ptr:
+text_ptr:
+data_ptr:           .2byte 0         ; table pointer
+scratch:            .2byte 0         ; long scratch
+picture_ptr:        .2byte 0         ; upper half of scratch: picture of a room command
+sprite_width:       .byte 0          ; sprite or picture width in bytes
+rows_left:          .byte 0          ; lines left to draw
+row:                .byte 0          ; current line
+; general scratch: labels without a directive are other names for the
+; byte below them, so a routine can call it what it holds there
+bytes_left:                          ; inner loop counter
+index:              .byte 0          ; table index
+zone_type:                           ; Z_ bits of a zone
+temp:               .byte 0
+drawn_width:                         ; columns a sprite covers on the screen
+digit:                               ; number printing
+value:              .byte 0
+count:              .byte 0          ; outer loop counter
+surroundings:                        ; MovePlayer: Z_ bits of what the seed floats in
+anim_timer:                          ; LoseSeed: frames left
+open_sides:                          ; CmdEdges: sides to leave open
+pips_lit:                            ; DrawHud: stars to show
+command:            .byte 0          ; RunRoom: current command
+object_index:       .byte 0          ; object being run
+frame_budget:       .byte 0          ; work units left in this frame
+keys_held:          .byte 0
+key_index:          .byte 0          ; PollKey table index
+input_held:         .byte 0          ; keys and joystick switches held
+player_x:           .2byte 0         ; player position, 12.4 fixed point
+player_y:           .2byte 0
+player_vx:          .byte 0          ; player speed
+player_vy:          .byte 0
+player_pixel_x:     .2byte 0         ; player pixel position
+player_pixel_y:     .byte 0
+hitbox_left:        .byte 0          ; player hit box: x in half pixels
+hitbox_right:       .byte 0
+hitbox_top:         .byte 0
+hitbox_bottom:      .byte 0
+zones_touched:      .byte 0          ; zone types touched
+; current object, copied in and out of OBJS
+object:
+object_type:        .byte 0
+object_x:           .2byte 0         ; pixel x
+object_y:           .byte 0
+object_min:         .byte 0          ; limits
+object_max:         .byte 0
+object_speed:       .byte 0          ; speed / direction
+object_clock:       .byte 0
+object_old_column:  .byte 0          ; old column, y
+object_old_y:       .byte 0
+object_mote_id:     .byte 0          ; state / mote id
+object_half_width:  .byte 0          ; hit size: half width, height
+object_height:      .byte 0
+object_end:
+#emit
+
+; ------------------------------------------------------------------
+.org 0 "USER_APPS"
+start:          SPINIT
+                JPS joystick_init
+                CLZ keys_held CLB key_release CLB input_last CLB keys_tapped
+                CLW hiscore MIB 1,difficulty
+title:          SPINIT
+                JPS ClearScreen
+                CLB nmotes CLB dead MIB 2,beetle_speed
+                MIV room_title,room_ptr JPS LoadRoomAt
+                MIV text_title1,text_ptr MIZ 13,text_column MIZ 84,row JPS DrawText
+                MIV text_title2,text_ptr MIZ 6,text_column MIZ 112,row JPS DrawText
+                MIV text_title3,text_ptr MIZ 6,text_column MIZ 124,row JPS DrawText
+                MIV text_title4,text_ptr MIZ 6,text_column MIZ 136,row JPS DrawText
+                MIV text_title5,text_ptr MIZ 6,text_column MIZ 148,row JPS DrawText
+                JPS DrawDifficulty
+                MIV text_title6,text_ptr MIZ 15,text_column MIZ 176,row JPS DrawText
+                MIV text_hiscore,text_ptr MIZ 17,text_column MIZ 192,row JPS DrawText
+                MWV hiscore,number JPS DrawNum
+                MIZ $FF,hitbox_left CLZ hitbox_right  ; nothing to collide with
+                MIZ $FF,hitbox_top CLZ hitbox_bottom CLZ player_pixel_y
+                MIB $FF,input_last
+title_loop:     MIZ FRAMEROWS,frame_budget
+                JPS ReadPad
+                LDB input_pressed ANI K_ESC CPI 0 BNE quit
+                LDB input_pressed ANI K_FIRE CPI 0 BNE new_game
+                LDB input_pressed ANI K_LEFT CPI 0 BEQ .not_left
+                LDB difficulty CPI 0 BEQ .not_left
+                  DEB difficulty JPS DrawDifficulty
+  .not_left:    LDB input_pressed ANI K_RIGHT CPI 0 BEQ .not_right
+                LDB difficulty CPI 2 BCS .not_right
+                  INB difficulty JPS DrawDifficulty
+  .not_right:   JPS RunObjects JPS FrameWait
+                JPA title_loop
+; shows the difficulty and sets how many puffs the seed can store
+DrawDifficulty: LDB difficulty STZ index LZB index,difficulty_puffs STB puffs_max
+                LDZ index LL1 STZ index
+                LZB index,difficulty_names STZ text_ptr INZ index
+                LZB index,difficulty_names STZ text_ptr+1
+                MIZ 6,text_column MIZ 160,row JPA DrawText
+difficulty_puffs: .byte 8,6,4
+difficulty_names: .2byte text_easy,text_normal,text_hard
+
+quit:           JPS _ResetPS2 JPS _Clear
+                CLB _XPos CLB _YPos
+                JPA _Prompt
+
+; ------------------------------------------------------------------
+new_game:       CLW score CLB level MIB 4,lives
+start_level:    CLB nmotes CLB dead CLB won MBB puffs_max,puffs
+                MIZ 32,count CLZ index
+  .clear_motes: LDI 0 SZP index,BYTE1(MOTES) INZ index DEZ count BNE .clear_motes
+                CLZ index
+  .clear_visited: LDZ index ADI LSB(visited) STZ data_ptr LDI BYTE1(visited) ACI 0 STZ data_ptr+1
+                LDI 0 STT data_ptr INZ index CIZ 12,index BNE .clear_visited
+                JPS ClearScreen JPS DrawHudFrame
+                MBZ level,index LZB index,level_start STB roomno
+                LZB index,level_motes STB motes_needed
+                LZB index,level_beetles STB beetle_speed
+                LZB index,level_spiders STB spider_speed
+                MIV 60*16,player_x MIV 60*16,player_y CLZ player_vx CLZ player_vy
+                JPS EnterRoom
+
+game_loop:      MIZ FRAMEROWS,frame_budget
+                JPS ReadPad
+                LDB input_pressed ANI K_ESC CPI 0 BNE title
+                LDB input_pressed ANI K_PAUSE CPI 0 BEQ .run
+                JPS Pause
+  .run:         JPS MovePlayer
+                JPS CheckExits
+                JPS RunObjects
+                LDB dead CPI 0 BEQ .alive
+                  JPS LoseSeed
+                  LDB lives CPI 0 BEQ game_over
+                  JPA game_loop
+  .alive:       LDB won CPI 0 BNE game_won
+                JPS DrawPlayer
+                LDB hud CPI 0 BEQ .nohud
+                  CLB hud JPS DrawHud
+  .nohud:       JPS FrameWait
+                JPA game_loop
+
+game_over:      JPS NewHigh
+                MIV text_game_over,text_ptr MIZ 17,text_column MIZ 104,row JPS DrawText
+                JPS WaitFire JPA title
+
+; the seed is planted: on to the next level, or the end of the game
+game_won:       INB level CPI LEVELS BCS .finished
+                  MIV 500,number JPS AddScore
+                  LDB lives CPI 4 BCS .bloom INB lives
+  .bloom:         JPS DrawHud JPS ShowBloom
+                  MIV text_rooted,text_ptr MIZ 13,text_column MIZ 88,row JPS DrawText
+                  LDB level LL1 STZ index
+                  LZB index,level_names STZ text_ptr INZ index LZB index,level_names STZ text_ptr+1
+                  MIZ 10,text_column MIZ 104,row JPS DrawText
+                  JPS WaitFire
+                  LDB input_pressed ANI K_ESC CPI 0 BEQ start_level
+                    JPS NewHigh JPA title
+  .finished:    MIV 1000,number JPS AddScore
+                LDB lives STZ count
+  .bonus:       MIV 250,number JPS AddScore DEZ count BNE .bonus
+                JPS NewHigh JPS DrawHud JPS ShowBloom
+                MIV text_won1,text_ptr MIZ 12,text_column MIZ 88,row JPS DrawText
+                MIV text_won2,text_ptr MIZ 8,text_column MIZ 104,row JPS DrawText
+                JPS WaitFire JPA title
+
+ShowBloom:      MBZ bed_column,arg1 MIZ 142,arg2 MIV p_bloom,gfx_ptr JPS DrawPic
+                JPA ShowBG
+
+; asks for fire and waits until fire or escape is pressed
+WaitFire:       MIV text_continue,text_ptr MIZ 16,text_column MIZ 124,row JPS DrawText
+                MIZ 45,count
+  .hold:        MIZ FRAMEROWS,frame_budget JPS FrameWait DEZ count BNE .hold
+                MIB $FF,input_last
+  .wait:        MIZ FRAMEROWS,frame_budget JPS ReadPad JPS FrameWait
+                LDB input_pressed ANI K_FIRE+K_ESC CPI 0 BEQ .wait
+                RTS
+
+Pause:          MIV text_paused,text_ptr MIZ 22,text_column MIZ 104,row JPS DrawText
+  .wait:        MIZ FRAMEROWS,frame_budget JPS ReadPad JPS FrameWait
+                LDB input_pressed ANI K_PAUSE+K_FIRE CPI 0 BEQ .wait
+                CLB input_pressed
+                MIZ 22,rect_column MIZ 104,rect_y MIZ 6,rect_columns MIZ 8,rect_rows JPA Restore
+
+NewHigh:        LDB score+1 CPB hiscore+1 BCC .no BGT .yes
+                LDB score CPB hiscore BCC .no
+  .yes:         MBB score,hiscore MBB score+1,hiscore+1
+  .no:          RTS
+
+; score += number
+AddScore:       LDZ number ADW score LDZ number+1 AD.B score+1
+                MIB 1,hud RTS
+
+; ------------------------------------------------------------------
+; Input
+; ------------------------------------------------------------------
+; Reads at most one PS/2 byte. Has to run about once per millisecond,
+; so the drawing code calls it as well. Uses:
+; key_index, keys_held, key_code, key_release, keys_tapped
+PollKey:        INK CPI $FF BEQ .rts
+                CPI $E0 BEQ .rts
+                CPI $F0 BNE .code
+                  MIB 1,key_release
+  .rts:         RTS
+  .code:        STB key_code CLZ key_index
+  .find:        LZB key_index,keytab CPI 0 BEQ .none
+                CPB key_code BEQ .found
+                INZ key_index INZ key_index JPA .find
+  .found:       INZ key_index
+                LDB key_release CPI 0 BNE .release
+                  LZB key_index,keytab STB key_code
+                  LDZ keys_held ANB key_code CPI 0 BNE .rts  ; auto-repeat of a held key
+                  LDB key_code OR.Z keys_held LDB key_code OR.B keys_tapped RTS
+  .release:     LZB key_index,keytab NOT AN.Z keys_held
+  .none:        CLB key_release RTS
+keytab:         .byte $6B,K_LEFT, $74,K_RIGHT, $75,K_UP, $72,K_DOWN
+                .byte $1C,K_LEFT, $23,K_RIGHT, $1D,K_UP, $1B,K_DOWN
+                .byte $29,K_FIRE, $5A,K_FIRE, $4D,K_PAUSE, $76,K_ESC, 0
+
+; input_held = switches and keys held, input_pressed = pressed since the
+; last call
+ReadPad:        JPS PollKey
+                JPS joystick_read ORZ keys_held ORB keys_tapped CLB keys_tapped STZ input_held
+                ANI K_UP CPI 0 BEQ .noup            ; up works like fire
+                  LDI K_FIRE OR.Z input_held
+  .noup:        LDB input_last NOT ANZ input_held STB input_pressed
+                MZB input_held,input_last RTS
+
+; Burns the rest of the frame while watching the keyboard
+FrameWait:      JPS PollKey
+                MIZ 31,temp
+  .spin:        NOP DEZ temp BNE .spin
+                DEZ frame_budget BNE FrameWait
+                RTS
+
+; ------------------------------------------------------------------
+; Player
+; ------------------------------------------------------------------
+; ease_value moves towards ease_target by at most ease_step
+Ease:           LDZ ease_target SUZ ease_value BEQ .rts
+                BMI .down
+                CPZ ease_step BCC .snap
+                LDZ ease_step AD.Z ease_value RTS
+  .down:        NEG CPZ ease_step BCC .snap
+                LDZ ease_step SU.Z ease_value RTS
+  .snap:        MZZ ease_target,ease_value
+  .rts:         RTS
+
+; hit box and pixel position from player_x, player_y
+PlayerBox:      MVV player_x,scratch CLZ scratch+2 CLZ scratch+3
+                LLQ scratch LLQ scratch LLQ scratch LLQ scratch
+                LDZ scratch+1 STZ player_pixel_x LDZ scratch+2 STZ player_pixel_x+1
+                MVV player_x,scratch CLZ scratch+2 CLZ scratch+3
+                LLQ scratch LLQ scratch LLQ scratch
+                LDZ scratch+1 ADI 3 STZ hitbox_left ADI 6 STZ hitbox_right
+                MVV player_y,scratch CLZ scratch+2 CLZ scratch+3
+                LLQ scratch LLQ scratch LLQ scratch LLQ scratch
+                LDZ scratch+1 STZ player_pixel_y ADI 3 STZ hitbox_top ADI 17 STZ hitbox_bottom
+                RTS
+
+; zones_touched = types of all zones the hit box overlaps
+CheckZones:     CLZ zones_touched
+                LDB nzones CPI 0 BEQ .rts
+                STZ count MIV ZONES,zone_ptr
+  .loop:        LDT zone_ptr STZ zone_type INZ zone_ptr
+                LDT zone_ptr CPZ hitbox_right BGT .skip4  ; x1 > hitbox_right
+                INZ zone_ptr LDT zone_ptr CPZ hitbox_left BCC .skip3  ; x2 < hitbox_left
+                INZ zone_ptr LDT zone_ptr CPZ hitbox_bottom BGT .skip2  ; y1 > hitbox_bottom
+                INZ zone_ptr LDT zone_ptr CPZ hitbox_top BCC .skip1  ; y2 < hitbox_top
+                LDZ zone_type OR.Z zones_touched
+                INZ zone_ptr JPA .next
+  .skip4:       INZ zone_ptr
+  .skip3:       INZ zone_ptr
+  .skip2:       INZ zone_ptr
+  .skip1:       INZ zone_ptr
+  .next:        DEZ count BNE .loop
+  .rts:         RTS
+
+MovePlayer:     JPS PlayerBox JPS CheckZones
+                MZZ zones_touched,surroundings       ; what the seed floats in
+                LDB grace CPI 0 BEQ .grace_done DEB grace
+  .grace_done:  LDB puffing CPI 0 BEQ .puff_done DEB puffing
+  .puff_done:
+                ; sideways
+                CLZ ease_target
+                LDZ input_held ANI K_LEFT CPI 0 BEQ .not_left LDI V_SIDE SU.Z ease_target
+  .not_left:    LDZ input_held ANI K_RIGHT CPI 0 BEQ .not_right LDI V_SIDE AD.Z ease_target
+  .not_right:   LDZ surroundings ANI Z_LEFT CPI 0 BEQ .no_draft_left LDI V_DRAFT SU.Z ease_target
+  .no_draft_left: LDZ surroundings ANI Z_RIGHT CPI 0 BEQ .no_draft_right LDI V_DRAFT
+                  AD.Z ease_target
+  .no_draft_right: MZZ player_vx,ease_value MIZ 3,ease_step JPS Ease MZZ ease_value,player_vx
+
+                ; up and down
+                MIZ V_FALL,ease_target MIZ 2,ease_step
+                LDZ input_held ANI K_DOWN CPI 0 BEQ .not_diving
+                  MIZ V_DIVE,ease_target MIZ 4,ease_step JPA .ease_vertical
+  .not_diving:  LDZ surroundings ANI Z_STEAM+Z_BED CPI 0 BEQ .ease_vertical
+                  ANI Z_STEAM CPI 0 BEQ .refill
+                  MIZ V_RISE,ease_target MIZ 3,ease_step
+  .refill:        INB steamclk ANI 15 CPI 0 BNE .ease_vertical  ; steam and the bed refill puffs
+                  LDB puffs CPB puffs_max BCS .ease_vertical
+                    INB puffs MIB 1,hud
+  .ease_vertical: MZZ player_vy,ease_value JPS Ease MZZ ease_value,player_vy
+                LDB input_pressed ANI K_FIRE CPI 0 BEQ .nopuff
+                LDB puffs CPI 0 BEQ .nopuff
+                  DEB puffs MIB 1,hud MIB 10,puffing
+                  MIZ V_PUFF,player_vy
+  .nopuff:
+                ; move in x, undo when it hits something solid
+                MVV player_x,saved_position
+                LDZ player_vx ADV player_x CIZ 128,player_vx BCC .x_moved DEZ player_x+1
+  .x_moved:     JPS PlayerBox JPS CheckZones
+                LDZ zones_touched ANI Z_SOLID CPI 0 BEQ .x_done
+                  MVV saved_position,player_x CLZ player_vx
+  .x_done:      ; the same for y
+                MVV player_y,saved_position
+                LDZ player_vy ADV player_y CIZ 128,player_vy BCC .y_moved DEZ player_y+1
+  .y_moved:     JPS PlayerBox JPS CheckZones
+                LDZ zones_touched ANI Z_BED CPI 0 BEQ .nobed
+                  JPS TouchBed
+  .nobed:       LDZ zones_touched ANI Z_THORN CPI 0 BEQ .nothorn
+                LDB grace CPI 0 BNE .nothorn
+                  MIB 1,dead
+  .nothorn:     LDZ zones_touched ANI Z_SOLID CPI 0 BEQ .y_done
+                  MVV saved_position,player_y CLZ player_vy JPS PlayerBox
+  .y_done:      ; resting on something? then roots start to grow
+                INZ hitbox_bottom JPS CheckZones DEZ hitbox_bottom
+                LDZ zones_touched ANI Z_SOLID CPI 0 BNE .rest
+                  CLB settle RTS
+  .rest:        LDZ surroundings ANI Z_STEAM+Z_BED CPI 0 BNE .restok
+                INB settle CPI SETTLE BCC .restok
+                  MIB 1,dead
+  .restok:      RTS
+
+TouchBed:       LDB nmotes CPB motes_needed BCC .more
+                  MIB 1,won RTS
+  .more:        LDB bedmsg CPI 0 BNE .rts
+                  MIB 1,bedmsg
+                  MIV text_bed_needs,text_ptr MIZ 12,text_column MIZ 72,row JPA DrawText
+  .rts:         RTS
+
+DrawPlayer:     LDB grace ANI 2 CPI 0 BNE .hide       ; blink while protected
+                LDB settle CPI 8 BCS .root
+                LDZ input_held ANI K_DOWN CPI 0 BNE .fold
+                LDB puffing CPI 0 BNE .puff
+                CIZ 128,player_vx BCS .left
+                CIZ 14,player_vx BCS .right
+  .mid:         LDB clock ANI 16 CPI 0 BNE .puff
+                MIV s_seed0,gfx_ptr JPA .draw
+  .puff:        MIV s_seed1,gfx_ptr JPA .draw
+  .fold:        MIV s_fold,gfx_ptr JPA .draw
+  .root:        MIV s_root,gfx_ptr JPA .draw
+  .right:       MIV s_seedr,gfx_ptr JPA .draw
+  .left:        CIZ 243,player_vx BCS .mid
+                MIV s_seedl,gfx_ptr
+  .draw:        INB clock
+                MVV player_pixel_x,sprite_x MZZ player_pixel_y,sprite_y
+                MBZ player_old_column,old_column MBZ player_old_y,old_y
+                JPS DrawSprite
+                MZB new_column,player_old_column MZB sprite_y,player_old_y RTS
+  .hide:        INB clock
+ErasePlayer:    LDB player_old_column CPI $FF BEQ .rts
+                STZ rect_column MBZ player_old_y,rect_y MIZ 4,rect_columns MIZ 22,rect_rows
+                MIB $FF,player_old_column JPA Restore
+  .rts:         RTS
+
+; The seed withers or takes root, then starts again at the last entrance
+LoseSeed:       CLB dead DEB lives MIB 1,hud
+                MIZ 36,anim_timer
+  .anim:        MIZ FRAMEROWS,frame_budget
+                LDZ anim_timer ANI 4 CPI 0 BEQ .off
+                  MIV s_root,gfx_ptr MVV player_pixel_x,sprite_x MZZ player_pixel_y,sprite_y
+                  MBZ player_old_column,old_column MBZ player_old_y,old_y
+                  JPS DrawSprite MZB new_column,player_old_column MZB sprite_y,player_old_y
+                  JPA .step
+  .off:         JPS ErasePlayer
+  .step:        JPS RunObjects
+                JPS FrameWait DEZ anim_timer BNE .anim
+                JPS ErasePlayer
+                CLB dead CLB hud JPS DrawHud
+                MWV entry_x,player_x MWV entry_y,player_y CLZ player_vx MBZ entry_vy,player_vy
+                LDB puffs CPI 3 BCS .full MIB 3,puffs MIB 1,hud
+  .full:        MIB 60,grace CLB settle CLB puffing
+                JPA PlayerBox
+
+; Leaving through an edge loads the next room
+CheckExits:     LDB dead CPI 0 BNE .rts
+                LDZ player_pixel_x+1 CPI 0 BNE .far
+                  CIZ 3,player_pixel_x BCS .vert
+                  DEB roomno MIV 362*16,player_x JPA EnterRoom
+  .far:         CIZ 112,player_pixel_x BCC .vert      ; 368 = $170
+                  INB roomno MIV 6*16,player_x JPA EnterRoom
+  .vert:        CIZ 18,player_pixel_y BCS .notup
+                  LDI 4 SU.B roomno MIV 206*16,player_y MIZ V_RISE,player_vy JPA EnterRoom
+  .notup:       CIZ 214,player_pixel_y BCC .rts
+                  LDI 4 AD.B roomno MIV 22*16,player_y JPA EnterRoom
+  .rts:         RTS
+
+EnterRoom:      MZB player_x,entry_x MZB player_x+1,entry_x+1
+                MZB player_y,entry_y MZB player_y+1,entry_y+1 MZB player_vy,entry_vy
+                JPS PlayerBox
+                MBZ roomno,index LDZ index ADI LSB(visited) STZ data_ptr
+                LDI BYTE1(visited) ACI 0 STZ data_ptr+1
+                LDT data_ptr CPI 0 BNE .seen
+                  MIT 1,data_ptr MIV 50,number JPS AddScore
+  .seen:        MBZ level,index LZB index,level_rooms ADB roomno LL1 STZ index
+                LZB index,room_table STZ room_ptr INZ index LZB index,room_table STZ room_ptr+1
+                CLB settle CLB bedmsg MIB 24,grace MIB 1,hud
+; Draws the room at room_ptr and sets up its zones and objects
+LoadRoomAt:     CLB nzones CLB nobj MIB $FF,player_old_column
+                JPS RunRoom
+                JPA ShowBG
+
+; ------------------------------------------------------------------
+; Room interpreter: a room is a list of commands with byte arguments
+; ------------------------------------------------------------------
+C_END     = 0
+C_BACK    = 1              ; tile
+C_EDGES   = 2              ; open sides: 1 left, 2 right, 4 up, 8 down
+C_BLOCK   = 3              ; pattern, column, y, columns, height (solid)
+C_FILL    = 4              ; pattern, column, y, columns, height (scenery)
+C_PIC     = 5              ; picture, column, y
+C_THORN   = 6              ; column, y, count
+C_HANG    = 7              ; column, y, count
+C_STEAM   = 8              ; column, top y, base y
+C_DRAFT   = 9              ; 8 left / 16 right, column, y, columns, height
+C_MOTE    = 10             ; id, x/2, y
+C_BEETLE  = 11             ; left x/2, right x/2, y
+C_SPIDER  = 12             ; column, top y, bottom y
+C_DRIP    = 13             ; column, top y, bottom y
+C_COG     = 14             ; column, y
+C_BED     = 15             ; column, y
+
+RunRoom:        JPS PollKey
+                LDT room_ptr STZ command INV room_ptr
+                LDZ command CPI 0 BEQ .rts
+                CLZ index MZZ command,temp LZB temp,argcount STZ count
+  .args:        LDT room_ptr STZ value INV room_ptr
+                LDI arg0 ADZ index STZ data_ptr CLZ data_ptr+1 LDZ value STT data_ptr
+                INZ index DEZ count BNE .args
+                JPS .call
+                JPA RunRoom
+  .call:        LDZ command LL1 JAR cmdtable
+  .rts:         RTS
+argcount:       .byte 0,1,1,5,5,3,3,3,3,5,3,3,3,3,2,2
+cmdtable:       .2byte CmdBack,CmdBack,CmdEdges,CmdBlock,CmdFill,CmdPic,CmdThorn,CmdHang
+                .2byte CmdSteam,CmdDraft,CmdMote,CmdBeetle,CmdSpider,CmdDrip,CmdCog,CmdBed
+
+; background address of column arg1, row "row" -> background_ptr
+BgAddr:         LZP row,BYTE1(tab_blo) ADZ arg1 STZ background_ptr
+                LZP row,BYTE1(tab_bhi) ACI 0 STZ background_ptr+1 RTS
+
+CmdBack:        LDZ arg0 LL1 STZ index
+                LZB index,tiletab STZ picture_ptr INZ index LZB index,tiletab STZ picture_ptr+1
+                MIZ 16,arg2
+  .down:        CLZ arg1
+  .across:      MVV picture_ptr,gfx_ptr JPS DrawPic
+                LDI 5 AD.Z arg1 CPI 50 BCC .across
+                LDI 32 AD.Z arg2 CPI 240 BCC .down
+                RTS
+tiletab:        .2byte t_pane,t_brick,t_sky,t_pipe,t_clock
+
+CmdPic:         LDZ arg0 LL1 STZ index
+                LZB index,pictab STZ gfx_ptr INZ index LZB index,pictab STZ gfx_ptr+1
+; Copies the picture at gfx_ptr to column arg1, line arg2 of the background
+DrawPic:        LDT gfx_ptr STZ sprite_width INV gfx_ptr LDT gfx_ptr STZ rows_left INV gfx_ptr
+                MZZ arg2,row
+  .row:         JPS BgAddr MZZ sprite_width,bytes_left
+  .col:         LDT gfx_ptr STZ value INV gfx_ptr
+                LDT gfx_ptr NOT ANT background_ptr ORZ value STT background_ptr INV gfx_ptr
+                INV background_ptr
+                DEZ bytes_left BNE .col
+                INZ row DEZ rows_left BNE .row
+                JPA PollKey
+pictab:         .2byte p_fern,p_can,p_lamp,p_moon,p_web,p_vine,p_logo,p_bed
+
+CmdBlock:       MIZ Z_SOLID,zone_type JPS ZoneFromArgs
+CmdFill:        LDZ arg0 LL3 STZ fill_pattern
+                MZZ arg2,row
+  .row:         LDZ row ANI 7 ADZ fill_pattern STZ temp LZB temp,patterns STZ value
+                JPS BgAddr MZZ arg3,bytes_left
+  .col:         LDZ value STT background_ptr INV background_ptr DEZ bytes_left BNE .col
+                INZ row DEZ arg4 BNE .row
+                JPA PollKey
+patterns:       .byte $00,$FF,$11,$00,$FF,$00,$44,$00     ; 0 wooden planks
+                .byte $FF,$01,$01,$01,$FF,$10,$10,$10     ; 1 bricks
+                .byte $AA,$44,$AA,$11,$AA,$44,$AA,$11     ; 2 soil
+                .byte $00,$00,$00,$00,$00,$00,$00,$00     ; 3 black
+                .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF     ; 4 white
+                .byte $00,$00,$0F,$00,$00,$00,$F0,$00     ; 5 draft streaks
+                .byte $18,$18,$18,$18,$18,$18,$18,$18     ; 6 chain, thread
+                .byte $FF,$81,$A5,$81,$81,$A5,$81,$FF     ; 7 riveted iron
+
+; adds a zone of type zone_type for the area arg1 column, arg2 y, arg3 columns, arg4 height
+ZoneFromArgs:   LDZ arg1 LL2 STZ zone_left
+                LDZ arg1 ADZ arg3 LL2 DEC STZ zone_right
+                MZZ arg2,zone_top LDZ arg2 ADZ arg4 DEC STZ zone_bottom
+AddZone:        LDB nzones STZ scratch LL2 ADZ scratch STZ zone_ptr MIZ BYTE1(ZONES),zone_ptr+1
+                LDZ zone_type STT zone_ptr INZ zone_ptr LDZ zone_left STT zone_ptr
+                INZ zone_ptr LDZ zone_right STT zone_ptr
+                INZ zone_ptr LDZ zone_top STT zone_ptr INZ zone_ptr LDZ zone_bottom STT zone_ptr
+                INB nzones RTS
+
+; Walls, floor and ceiling with openings where the room connects
+CmdEdges:       MZZ arg0,open_sides
+                PHSV room_ptr
+                LDZ open_sides ANI 1 CPI 0 BEQ .left_closed MIV edge_left_open,room_ptr
+                JPA .draw_left
+  .left_closed: MIV edge_left_closed,room_ptr
+  .draw_left:   JPS .run
+                LDZ open_sides ANI 2 CPI 0 BEQ .right_closed MIV edge_right_open,room_ptr
+                JPA .draw_right
+  .right_closed: MIV edge_right_closed,room_ptr
+  .draw_right:  JPS .run
+                LDZ open_sides ANI 4 CPI 0 BEQ .top_closed MIV edge_top_open,room_ptr JPA .draw_top
+  .top_closed:  MIV edge_top_closed,room_ptr
+  .draw_top:    JPS .run
+                LDZ open_sides ANI 8 CPI 0 BEQ .bottom_closed MIV edge_bottom_open,room_ptr
+                JPA .draw_bottom
+  .bottom_closed: MIV edge_bottom_closed,room_ptr
+  .draw_bottom: JPS .run
+                PLS STZ room_ptr+1 PLS STZ room_ptr
+                RTS
+  .run:         LDZ open_sides PHS JPS RunRoom PLS STZ open_sides RTS
+edge_left_closed: .byte C_BLOCK,1,0,24,1,204, C_END
+edge_left_open: .byte C_BLOCK,1,0,24,1,40, C_BLOCK,1,0,180,1,48, C_END
+edge_right_closed: .byte C_BLOCK,1,49,24,1,204, C_END
+edge_right_open: .byte C_BLOCK,1,49,24,1,40, C_BLOCK,1,49,180,1,48, C_END
+edge_top_closed: .byte C_BLOCK,7,0,16,50,8, C_END
+edge_top_open:  .byte C_BLOCK,7,0,16,19,8, C_BLOCK,7,31,16,19,8, C_END
+edge_bottom_closed: .byte C_BLOCK,2,0,228,50,12, C_FILL,4,0,228,50,1, C_END
+edge_bottom_open: .byte C_BLOCK,2,0,228,19,12, C_FILL,4,0,228,19,1
+                .byte C_BLOCK,2,31,228,19,12, C_FILL,4,31,228,19,1, C_END
+
+CmdThorn:       MIV p_thorn,picture_ptr JPA Thorns
+CmdHang:        MIV p_hang,picture_ptr
+; arg0 column, arg1 y, arg2 count
+Thorns:         MZZ arg2,arg3 LL1 STZ arg4
+                MZZ arg1,arg2 MZZ arg0,arg1
+                LDZ arg1 LL2 ADI 2 STZ zone_left
+                LDZ arg1 ADZ arg4 LL2 SUI 3 STZ zone_right
+                LDZ arg2 ADI 3 STZ zone_top ADI 9 STZ zone_bottom
+                MIZ Z_THORN,zone_type JPS AddZone
+  .each:        MVV picture_ptr,gfx_ptr JPS DrawPic INZ arg1 INZ arg1 DEZ arg3 BNE .each
+                RTS
+
+; arg0 column, arg1 top, arg2 base
+CmdSteam:       LDZ arg0 LL2 STZ zone_left ADI 15 STZ zone_right
+                MZZ arg1,zone_top MZZ arg2,zone_bottom
+                MIZ Z_STEAM,zone_type JPS AddZone
+                PHSZ arg0 PHSZ arg1 PHSZ arg2
+                CIZ 239,arg2 BCS .nopipe             ; steam from the room below
+                LDZ arg2 SUI 11 STZ arg2 MZZ arg0,arg1 MIV p_vent,gfx_ptr JPS DrawPic
+  .nopipe:      PLS SUI 22 STZ object_max PLS STZ object_min PLS STZ arg0
+                JPS ColX LDI 8 ADV object_x
+                MIZ 1,object_type MIZ 8,object_half_width MIZ 10,object_height CLZ object_mote_id
+                LDZ object_min STZ object_y JPS NewObject  ; three wisps, spread out
+                LDZ object_max SUZ object_min LR2 STZ value
+                ADZ value ADZ object_min STZ object_y MIZ 5,object_clock JPS NewObject
+                LDZ object_max SUZ value STZ object_y MIZ 9,object_clock JPA NewObject
+
+CmdDraft:       MZZ arg0,zone_type JPS ZoneFromArgs
+                MIZ 5,arg0 JPA CmdFill
+
+; arg0 id, arg1 x/2, arg2 y
+CmdMote:        LZP arg0,BYTE1(MOTES) CPI 0 BNE .gone
+                MZZ arg0,object_mote_id MZZ arg1,arg0 JPS HalfX MZZ arg2,object_y
+                MIZ 2,object_type MIZ 7,object_half_width MIZ 15,object_height JPA NewObject
+  .gone:        RTS
+HalfX:          LDZ arg0 STZ object_x CLZ object_x+1 LLV object_x RTS
+
+CmdBeetle:      JPS HalfX MZZ arg0,object_min MZZ arg1,object_max MZZ arg2,object_y
+                MIZ 3,object_type MIZ 11,object_half_width MIZ 12,object_height
+                MIZ 1,object_speed JPA NewObject
+
+; arg0 column, arg1 top, arg2 bottom
+CmdSpider:      MZZ arg1,object_min MZZ arg2,object_max
+                JPS ColX LDI 8 SUV object_x
+                MZZ arg1,object_y MIZ 4,object_type MIZ 10,object_half_width
+                MIZ 14,object_height MIZ 1,object_speed JPS NewObject
+                LDZ arg2 SUI 24 STZ arg4             ; its thread
+                MZZ arg0,arg1 MIZ 24,arg2 MIZ 1,arg3 MIZ 6,arg0 JPA CmdFill
+ColX:           LDZ arg0 LL2 STZ object_x CLZ object_x+1 LLV object_x RTS
+
+CmdDrip:        MZZ arg1,object_min MZZ arg2,object_max JPS ColX MZZ arg1,object_y
+                MIZ 5,object_type MIZ 3,object_half_width MIZ 9,object_height
+                LDZ arg0 LL2 ANI 31 STZ object_clock JPA NewObject
+
+CmdCog:         JPS ColX MZZ arg1,object_y
+                MIZ 6,object_type MIZ 15,object_half_width MIZ 31,object_height JPA NewObject
+
+CmdBed:         MZB arg0,bed_column MZZ arg1,arg2 MZZ arg0,arg1 MIV p_bed,gfx_ptr JPS DrawPic
+                LDZ arg1 LL2 STZ zone_left ADI 31 STZ zone_right
+                LDZ arg2 ADI 2 STZ zone_top ADI 6 STZ zone_bottom
+                MIZ Z_BED,zone_type JPS AddZone
+                LDI 10 AD.Z arg2 MIZ 8,arg3 MIZ 14,arg4 MIZ Z_SOLID,zone_type
+                JPA ZoneFromArgs
+
+; ------------------------------------------------------------------
+; Moving objects
+; ------------------------------------------------------------------
+NewObject:      LDB nobj CPI MAXOBJ BCS .rts
+                MIZ $FF,object_old_column
+                LDB nobj LL4 STZ object_ptr MIZ BYTE1(OBJS),object_ptr+1
+                INB nobj JPS SaveObj
+                CLZ object_clock CLZ object_speed
+  .rts:         RTS
+
+; copy the current object between the zero page and the object table
+SaveObj:        CLZ data_ptr+1 MIZ object,data_ptr MIZ object_end-object,bytes_left
+  .loop:        LDT data_ptr STT object_ptr INZ data_ptr INZ object_ptr DEZ bytes_left BNE .loop
+                LDZ object_ptr ANI $F0 STZ object_ptr RTS
+LoadObj:        CLZ data_ptr+1 MIZ object,data_ptr MIZ object_end-object,bytes_left
+  .loop:        LDT object_ptr STT data_ptr INZ data_ptr INZ object_ptr DEZ bytes_left BNE .loop
+                LDZ object_ptr ANI $F0 STZ object_ptr RTS
+
+RunObjects:     LDB nobj CPI 0 BEQ .rts
+                CLZ object_index
+  .loop:        JPS ObjPtr
+                JPS PollKey
+                LDT object_ptr CPI 0 BEQ .next
+                  JPS LoadObj
+                  JPS .call
+                  JPS ObjPtr JPS SaveObj           ; drawing has changed object_ptr
+  .next:        INZ object_index LDB nobj CPZ object_index BNE .loop
+  .rts:         RTS
+  .call:        INZ object_clock LDZ object_type LL1 JAR objtable
+ObjPtr:         LDZ object_index LL4 STZ object_ptr MIZ BYTE1(OBJS),object_ptr+1 RTS
+objtable:       .2byte DrawObj,UpdateSteam,UpdateMote,UpdateBeetle,UpdateSpider,UpdateDrip,UpdateCog
+
+; DrawObj draws the object with sprite gfx_ptr
+DrawObj:        MVV object_x,sprite_x MZZ object_y,sprite_y MZZ object_old_column,old_column
+                MZZ object_old_y,old_y
+                JPS DrawSprite
+                MZZ new_column,object_old_column MZZ sprite_y,object_old_y RTS
+
+; removes the object from the screen: rect_columns, rect_rows = drawn size
+EraseObj:       LDZ object_old_column CPI $FF BEQ .rts
+                STZ rect_column MZZ object_old_y,rect_y MIZ $FF,object_old_column JPA Restore
+  .rts:         RTS
+
+; Z=0 (BNE) when the object overlaps the player's hit box
+TouchObj:       MVV object_x,scratch CLZ scratch+2 LRZ scratch+1 RRZ scratch  ; x/2
+                LDZ scratch INC CPZ hitbox_right BGT .no
+                LDZ scratch ADZ object_half_width DEC CPZ hitbox_left BCC .no
+                LDZ object_y ADI 2 CPZ hitbox_bottom BGT .no
+                LDZ object_y ADZ object_height SUI 2 CPZ hitbox_top BCC .no
+                LDI 1 CPI 0 RTS
+  .no:          LDI 0 CPI 0 RTS
+HurtObj:        JPS TouchObj BEQ .rts
+                LDB grace CPI 0 BNE .rts
+                MIB 1,dead
+  .rts:         RTS
+
+; Steam wisps are hidden while they overlap the seed, so it never flickers
+UpdateSteam:    LDI 2 SU.Z object_y CPZ object_min BCS .up
+                  MZZ object_max,object_y
+  .up:          JPS TouchObjWide BNE .hide
+                LDZ object_clock LR2 ANI 3 CPI 3 BCC .frame_ready LDI 1
+  .frame_ready: LL1 STZ index LZB index,steamtab STZ gfx_ptr INZ index LZB index,steamtab
+                STZ gfx_ptr+1
+                LDZ object_old_column CPI $FF BEQ .draw
+                LDZ object_old_y SUZ object_y CPI 11 BCC .draw  ; jumped back to the vent
+                  MIZ 3,rect_columns MIZ 10,rect_rows JPS EraseObj
+  .draw:        JPA DrawObj
+  .hide:        MIZ 3,rect_columns MIZ 10,rect_rows JPA EraseObj
+steamtab:       .2byte s_steam0,s_steam1,s_steam2
+TouchObjWide:   LDZ player_pixel_y CPI 0 BEQ .no
+                LDZ object_y SUI 24 BCC .check_above CPZ player_pixel_y BGT .no
+  .check_above: LDZ object_y ADI 13 CPZ player_pixel_y BCC .no
+                MVV object_x,scratch LRZ scratch+1 RRZ scratch
+                LDZ scratch CPZ hitbox_right BLE .check_left SUZ hitbox_right CPI 8 BCS .no
+  .check_left:  LDZ scratch ADI 14 CPZ hitbox_left BCC .no
+                LDI 1 CPI 0 RTS
+  .no:          LDI 0 CPI 0 RTS
+
+UpdateMote:     JPS TouchObj BNE .take
+                MIV s_mote0,gfx_ptr LDZ object_clock ANI 8 CPI 0 BEQ .check_drawn
+                MIV s_mote1,gfx_ptr
+  .check_drawn: LDZ object_old_column CPI $FF BEQ .now
+                LDZ object_clock ANI 7 CPI 0 BNE .skip  ; redraw only when it changes
+  .now:         JPA DrawObj
+  .skip:        RTS
+  .take:        MIZ 3,rect_columns MIZ 16,rect_rows JPS EraseObj
+                CLZ object_type LDI 1 SZP object_mote_id,BYTE1(MOTES)
+                INB nmotes
+                INB puffs INB puffs
+                LDB puffs CPB puffs_max BCC .puffs_ok MBB puffs_max,puffs
+  .puffs_ok:
+                MIV 100,number JPA AddScore
+
+UpdateBeetle:   LDZ object_speed CPI 1 BNE .left
+                  LDB beetle_speed ADV object_x JPS HalfOf CPZ object_max BCC .face_right CLZ object_speed
+  .face_right:    MIV s_beetr0,gfx_ptr LDZ object_clock ANI 4 CPI 0 BEQ .draw
+                  MIV s_beetr1,gfx_ptr JPA .draw
+  .left:          LDB beetle_speed SUV object_x JPS HalfOf CPZ object_min BGT .face_left MIZ 1,object_speed
+  .face_left:     MIV s_beetl0,gfx_ptr LDZ object_clock ANI 4 CPI 0 BEQ .draw MIV s_beetl1,gfx_ptr
+  .draw:        JPS DrawObj JPA HurtObj
+HalfOf:         MVV object_x,scratch LRZ scratch+1 RRZ scratch LDZ scratch RTS
+
+UpdateSpider:   LDZ object_speed CPI 1 BNE .up
+                  LDB spider_speed AD.Z object_y CPZ object_max BCC .choose_sprite CLZ object_speed JPA .choose_sprite
+  .up:            LDB spider_speed SU.Z object_y CPZ object_min BGT .choose_sprite MIZ 1,object_speed
+  .choose_sprite: MIV s_spid0,gfx_ptr LDZ object_clock ANI 8 CPI 0 BEQ .draw MIV s_spid1,gfx_ptr
+  .draw:        JPS DrawObj JPA HurtObj
+
+UpdateDrip:     LDZ object_speed CPI 0 BNE .fall
+                LDZ object_clock CPI 60 BCS .drop
+                CPI 30 BCS .big
+                  MIV s_drip0,gfx_ptr JPA DrawObj
+  .big:           MIV s_drip1,gfx_ptr JPA DrawObj
+  .drop:        MIZ 4,object_speed
+  .fall:        MIV s_drip2,gfx_ptr
+                LDZ object_speed CPI 28 BCS .max INZ object_speed
+  .max:         LDZ object_speed LR2 AD.Z object_y CPZ object_max BCC .draw
+                  MIZ 2,rect_columns MIZ 10,rect_rows JPS EraseObj
+                  MZZ object_min,object_y CLZ object_speed CLZ object_clock RTS
+  .draw:        JPS DrawObj JPA HurtObj
+
+UpdateCog:      LDZ object_clock ANI 3 CPI 0 BNE .same
+                INZ object_speed CPI 3 BCC .frame_ready CLZ object_speed
+  .frame_ready: LDZ object_speed LL1 STZ index LZB index,cogtab STZ gfx_ptr INZ index
+                LZB index,cogtab STZ gfx_ptr+1
+                JPS DrawObj
+  .same:        JPA HurtObj
+cogtab:         .2byte s_cog0,s_cog1,s_cog2
+
+; ------------------------------------------------------------------
+; Drawing
+; ------------------------------------------------------------------
+; Draws sprite gfx_ptr at (sprite_x,sprite_y) over the clean background,
+; then repairs what the old position (old_column,old_y) leaves uncovered.
+; Each screen byte is written once with its final value, so nothing flickers.
+DrawSprite:     LDT gfx_ptr STZ sprite_width INV gfx_ptr LDT gfx_ptr STZ sprite_height
+                STZ rows_left INV gfx_ptr
+                LDZ sprite_x ANI 7 STZ temp
+                LDI BYTE1(tab_sl0) ADZ temp STB shift_data_low+1 STB shift_mask_low+1
+                LDI BYTE1(tab_sr0) ADZ temp STB shift_data_high+1 STB shift_mask_high+1
+                LDZ sprite_x LR3 STZ new_column
+                LDZ sprite_x+1 CPI 0 BEQ .low LDI 32 AD.Z new_column
+  .low:         MZZ sprite_y,row
+sprite_row:     LZP row,BYTE1(tab_vlo) ADZ new_column STZ video_ptr
+                LZP row,BYTE1(tab_vhi) STZ video_ptr+1
+                LZP row,BYTE1(tab_blo) ADZ new_column STZ background_ptr
+                LZP row,BYTE1(tab_bhi) ACI 0 STZ background_ptr+1
+                CLZ carry_data CLZ carry_mask MZZ sprite_width,bytes_left
+sprite_byte:    LDT gfx_ptr STZ temp INV gfx_ptr LDZ temp
+shift_data_low: LAP 0
+                ORZ carry_data STZ value LDZ temp
+shift_data_high: LAP 0
+                STZ carry_data
+                LDT gfx_ptr STZ temp INV gfx_ptr LDZ temp
+shift_mask_low: LAP 0
+                ORZ carry_mask NOT ANT background_ptr ORZ value STT video_ptr
+                INZ video_ptr INV background_ptr LDZ temp
+shift_mask_high: LAP 0
+                STZ carry_mask
+                DEZ bytes_left BNE sprite_byte
+                LDZ carry_mask NOT ANT background_ptr ORZ carry_data STT video_ptr
+                INZ row
+                LDZ row ANI 7 CPI 0 BNE .nokey JPS PollKey
+  .nokey:       DEZ rows_left BNE sprite_row
+                LDZ frame_budget SUZ sprite_height BGT .store_budget LDI 1
+  .store_budget: STZ frame_budget
+
+                LDZ old_column CPI $FF BEQ .rts
+                LDZ sprite_width INC STZ drawn_width
+                ; rows above or below the new position
+                LDZ sprite_y SUZ old_y BEQ .cols BCC .above
+                  CPZ sprite_height BCC .rows_down LDZ sprite_height
+  .rows_down:     STZ rect_rows MZZ old_y,rect_y JPA .restore_rows
+  .above:         NEG CPZ sprite_height BCC .rows_up LDZ sprite_height
+  .rows_up:       STZ rect_rows LDZ old_y ADZ sprite_height SUZ rect_rows STZ rect_y
+  .restore_rows:  MZZ old_column,rect_column MZZ drawn_width,rect_columns JPS Restore
+  .cols:        ; columns left or right of it
+                LDZ new_column SUZ old_column BEQ .rts BCC .toleft
+                  CPZ drawn_width BCC .columns_right LDZ drawn_width
+  .columns_right: STZ rect_columns MZZ old_column,rect_column JPA .restore_columns
+  .toleft:        NEG CPZ drawn_width BCC .columns_left LDZ drawn_width
+  .columns_left:  STZ rect_columns LDZ old_column ADZ drawn_width SUZ rect_columns STZ rect_column
+  .restore_columns: MZZ old_y,rect_y MZZ sprite_height,rect_rows JPA Restore
+  .rts:         RTS
+
+; Copies a rectangle of the background to the screen: rect_columns x
+; rect_rows, from column rect_column and line rect_y
+Restore:        LZP rect_y,BYTE1(tab_vlo) ADZ rect_column STZ video_ptr
+                LZP rect_y,BYTE1(tab_vhi) STZ video_ptr+1
+                LZP rect_y,BYTE1(tab_blo) ADZ rect_column STZ background_ptr
+                LZP rect_y,BYTE1(tab_bhi) ACI 0 STZ background_ptr+1
+                MZZ rect_columns,bytes_left
+  .col:         LDT background_ptr STT video_ptr INV background_ptr INZ video_ptr
+                DEZ bytes_left BNE .col
+                LDZ rect_y ANI 3 CPI 0 BNE .nokey JPS PollKey
+  .nokey:       INZ rect_y DEZ rect_rows BNE Restore
+                RTS
+
+ShowBG:         CLZ rect_column MIZ 16,rect_y MIZ 50,rect_columns MIZ 224,rect_rows JPA Restore
+
+ClearScreen:    CLZ row
+  .row:         LZP row,BYTE1(tab_vlo) STZ video_ptr LZP row,BYTE1(tab_vhi) STZ video_ptr+1
+                MIZ 50,bytes_left
+  .col:         LDI 0 STT video_ptr INZ video_ptr DEZ bytes_left BNE .col
+                JPS PollKey
+                INZ row CIZ 240,row BNE .row
+                RTS
+
+; zero-terminated text at text_ptr, column text_column, line row; advances text_column
+DrawText:       LDT text_ptr CPI 0 BEQ .rts
+                JAS DrawChar INV text_ptr JPA DrawText
+  .rts:         RTS
+DrawChar:       SUI 32 STZ gfx_ptr CLZ gfx_ptr+1 LLV gfx_ptr LLV gfx_ptr LLV gfx_ptr
+                LDI LSB(font) ADV gfx_ptr LDI BYTE1(font) AD.Z gfx_ptr+1
+                LZP row,BYTE1(tab_vlo) ADZ text_column STZ video_ptr
+                LZP row,BYTE1(tab_vhi) STZ video_ptr+1
+                MIZ 8,bytes_left
+  .row:         LDT gfx_ptr STT video_ptr INV gfx_ptr LDI 64 ADV video_ptr DEZ bytes_left BNE .row
+                INZ text_column JPA PollKey
+
+; prints number as five digits
+DrawNum:        MIV 10000,scratch JPS .digit MIV 1000,scratch JPS .digit
+                MIV 100,scratch JPS .digit MIV 10,scratch JPS .digit
+                LDZ number ADI '0' JAS DrawChar RTS
+  .digit:       MIZ '0',digit
+  .sub:         LDZ number+1 CPZ scratch+1 BCC .out BGT .take
+                LDZ number CPZ scratch BCC .out
+  .take:        LDZ scratch SUV number LDZ scratch+1 SU.Z number+1 INZ digit JPA .sub
+  .out:         LDZ digit JAS DrawChar RTS
+
+DrawHudFrame:   MIV text_hud,text_ptr CLZ text_column MIZ 3,row JPS DrawText
+                MIZ 13,row
+                LZP row,BYTE1(tab_vlo) STZ video_ptr LZP row,BYTE1(tab_vhi) STZ video_ptr+1
+                MIZ 50,bytes_left
+  .line:        LDI $FF STT video_ptr INZ video_ptr DEZ bytes_left BNE .line
+                RTS
+
+DrawHud:        MIZ 3,row MIZ 6,text_column
+                LDB nmotes JAS TwoDigits
+                MIZ 9,text_column LDB motes_needed JAS TwoDigits
+                MIZ 18,text_column MBZ puffs,pips_lit MBZ puffs_max,count JPS Pips
+                MIZ 33,text_column MBZ lives,pips_lit MIZ 4,count JPS Pips
+                MIZ 44,text_column MWV score,number JPA DrawNum
+; prints A as two digits
+TwoDigits:      CLZ digit
+  .tens:        CPI 10 BCC .ones SUI 10 STZ temp INZ digit LDZ temp JPA .tens
+  .ones:        PHS LDZ digit ADI '0' JAS DrawChar PLS ADI '0' JAS DrawChar RTS
+; pips_lit stars, padded to count places
+Pips:           LDI '*' STZ value LDZ pips_lit CPI 0 BNE .on MIZ '.',value JPA .put
+  .on:          DEZ pips_lit
+  .put:         LDZ value JAS DrawChar DEZ count BNE Pips
+                RTS
+
+; ------------------------------------------------------------------
+text_hud:       .cstr "LIGHT:00/12 PUFFS:         SEEDS:     SCORE:"
+text_title1:    .cstr "A SEED, SOME STEAM, A LONG WAY UP"
+text_title2:    .cstr "LEFT RIGHT OR A D    DRIFT"
+text_title3:    .cstr "SPACE, UP OR FIRE    PUFF UPWARDS"
+text_title4:    .cstr "DOWN OR S            FOLD AND DIVE"
+text_title5:    .cstr "GATHER THE MOTES, THEN FIND THE BED"
+text_easy:      .cstr "SKILL, LEFT OR RIGHT EASY,   8 PUFFS"
+text_normal:    .cstr "SKILL, LEFT OR RIGHT NORMAL, 6 PUFFS"
+text_hard:      .cstr "SKILL, LEFT OR RIGHT HARD,   4 PUFFS"
+text_title6:    .cstr "PRESS SPACE OR FIRE"
+text_hiscore:   .cstr "BEST SEED "
+text_game_over: .cstr " NO SEEDS LEFT "
+text_continue:  .cstr " SPACE OR FIRE "
+text_paused:    .cstr "PAUSED"
+text_bed_needs: .cstr " THE BED NEEDS MORE MOTES "
+text_rooted:    .cstr " YOUR SEED TAKES ROOT "
+text_won1:      .cstr " THE WHOLE GARDEN BLOOMS "
+text_won2:      .cstr " FROM ONE SEED, A GARDEN AGAIN. "
+
+#include "rooms.min64x4"
+
+score:          .2byte 0
+hiscore:        .2byte 0
+nmotes:         .byte 0
+lives:          .byte 0
+puffs:          .byte 0
+puffs_max:      .byte 0          ; from the difficulty
+difficulty:     .byte 0          ; 0 easy, 1 normal, 2 hard
+hud:            .byte 0
+dead:           .byte 0
+won:            .byte 0
+level:              .byte 0          ; 0 to LEVELS-1
+motes_needed:       .byte 0          ; to bloom, from level_motes
+beetle_speed:       .byte 0          ; pixels per frame
+spider_speed:       .byte 0
+roomno:             .byte 0          ; 0 to 11, within the level
+bed_column:         .byte 0
+grace:          .byte 0
+settle:         .byte 0
+puffing:        .byte 0
+steamclk:       .byte 0
+clock:          .byte 0
+bedmsg:         .byte 0
+nzones:         .byte 0
+nobj:           .byte 0
+player_old_column:  .byte 0          ; player's old column ($FF = not drawn), y
+player_old_y:       .byte 0
+input_last:         .byte 0          ; input_held on the previous frame
+input_pressed:      .byte 0          ; pressed since the previous frame
+keys_tapped:        .byte 0          ; keys pressed since the last ReadPad
+key_release:        .byte 0          ; 1 = the next key code is a release
+key_code:           .byte 0
+entry_x:            .2byte 0
+entry_y:            .2byte 0
+entry_vy:           .byte 0
+visited:            .fill 12,0
+
+#include "joysticklib.min64x4"
+#include "art.min64x4"
+#include "tables.min64x4"

@@ -1,0 +1,10 @@
+# build output (make)
+/build/
+/tools/emu/emu
+/tools/emu/ucode*.bin
+/tools/emu/ucode/
+
+# Python and macOS
+__pycache__/
+*.pyc
+.DS_Store

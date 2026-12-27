@@ -1,0 +1,262 @@
+; ------------------------------------------------------------------
+; Driftseed rooms. Every level has three floors of four; 1 to 3 below.
+; Rooms 0-3 are the top floor, 4-7 the middle, 8-11 the bottom.
+;
+; Level 1, the greenhouse:
+;    0  1  2  3    roof (the bed is in 3)
+;    4  5  6  7    glasshouse
+;    8  9 10 11    boiler cellar (start in 8)
+; Shafts: 4-0, 9-5, 6-2, 11-7
+;
+; Level 2, the waterworks: down from room 0 to the bed in 11.
+; Shafts: 3-7, 4-8, 1-5, 6-10. All rooms of a floor are connected.
+;
+; Level 3, the clock tower: a maze from room 9 to the bed in 3.
+;    0 -- 1 -- 2    3
+;         |    |    |
+;    4 -- 5    6 -- 7
+;    |              |
+;    8 -- 9   10 --11
+;
+; Shafts are always at columns 19..30. Steam in a shaft lets the seed
+; go back up. Each level has motes 0 to 17.
+; Side doors are open from y 64 to 179. Columns are 8 pixels wide.
+; ------------------------------------------------------------------
+.memzone USER_APPS
+PANE = 0
+BRICK = 1
+SKY = 2
+PIPE = 3
+CLOCK = 4
+P_FERN = 0
+P_CAN = 1
+P_LAMP = 2
+P_MOON = 3
+P_WEB = 4
+P_VINE = 5
+P_LOGO = 6
+
+room_table: .2byte room0,room1,room2,room3,room4,room5,room6,room7
+            .2byte room8,room9,room10,room11
+            .2byte water0,water1,water2,water3,water4,water5,water6,water7
+            .2byte water8,water9,water10,water11
+            .2byte tower0,tower1,tower2,tower3,tower4,tower5,tower6,tower7
+            .2byte tower8,tower9,tower10,tower11
+
+level_rooms: .byte 0,12,24                                      ; first entry in room_table
+level_start: .byte 8,0,9                                        ; first room
+level_motes: .byte 12,14,16                                     ; motes needed, of 18
+level_beetles: .byte 2,3,4                                      ; speeds in pixels per frame
+level_spiders: .byte 1,2,3
+level_names: .2byte 0,name_water,name_tower
+name_water: .cstr " NEXT: LEVEL 2, THE WATERWORKS "
+name_tower: .cstr " NEXT: LEVEL 3, THE CLOCK TOWER "
+
+room_title: .byte C_BACK,SKY, C_PIC,P_LOGO,8,34, C_PIC,P_MOON,44,20
+            .byte C_FILL,2,0,228,50,12, C_FILL,4,0,228,50,1
+            .byte C_PIC,P_FERN,1,196, C_PIC,P_CAN,44,204
+            .byte C_STEAM,34,170,227
+            .byte C_BEETLE,20,170,212, C_MOTE,31,12,40, C_MOTE,30,170,70
+            .byte C_END
+
+; ==== level 1, the greenhouse ====
+; ---- cellar ----
+room8:      .byte C_BACK,BRICK, C_EDGES,2                       ; the potting cellar
+            .byte C_PIC,P_WEB,1,24, C_PIC,P_CAN,4,204, C_PIC,P_LAMP,24,24
+            .byte C_STEAM,14,70,227
+            .byte C_BLOCK,0,28,150,8,8, C_PIC,P_FERN,30,118
+            .byte C_THORN,30,212,4
+            .byte C_STEAM,41,80,227
+            .byte C_MOTE,0,164,40
+            .byte C_END
+room9:      .byte C_BACK,BRICK, C_EDGES,1+2+4                   ; first shaft
+            .byte C_STEAM,23,24,227
+            .byte C_BLOCK,1,10,24,2,60, C_HANG,10,84,1
+            .byte C_BLOCK,0,33,168,9,8, C_PIC,P_CAN,35,144
+            .byte C_THORN,6,212,3, C_THORN,36,212,4
+            .byte C_DRIP,38,24,158
+            .byte C_MOTE,1,28,140, C_MOTE,2,184,44
+            .byte C_END
+room10:     .byte C_BACK,BRICK, C_EDGES,1+2                     ; the drive wheels
+            .byte C_STEAM,6,60,227
+            .byte C_COG,16,40, C_FILL,6,17,24,1,16, C_COG,28,120
+            .byte C_BLOCK,7,28,196,4,32
+            .byte C_STEAM,38,70,227
+            .byte C_THORN,12,212,5, C_THORN,33,212,2
+            .byte C_MOTE,3,112,48, C_MOTE,4,96,180
+            .byte C_END
+room11:     .byte C_BACK,BRICK, C_EDGES,1+4                     ; boiler lift
+            .byte C_PIC,P_WEB,1,24, C_PIC,P_LAMP,42,24
+            .byte C_SPIDER,12,30,150
+            .byte C_STEAM,23,24,227
+            .byte C_BLOCK,0,36,132,13,8, C_PIC,P_FERN,42,100
+            .byte C_THORN,5,212,6
+            .byte C_BEETLE,136,180,176
+            .byte C_MOTE,5,174,206
+            .byte C_END
+
+; ---- glasshouse ----
+room7:      .byte C_BACK,PANE, C_EDGES,1+8                      ; hanging baskets
+            .byte C_STEAM,23,70,239
+            .byte C_PIC,P_VINE,4,24, C_PIC,P_VINE,45,24
+            .byte C_BLOCK,0,35,120,14,8, C_PIC,P_FERN,43,88
+            .byte C_HANG,14,24,3
+            .byte C_BEETLE,40,84,130
+            .byte C_STEAM,8,60,227
+            .byte C_MOTE,6,160,90, C_MOTE,7,180,204
+            .byte C_END
+room6:      .byte C_BACK,PANE, C_EDGES,1+2+4                    ; second shaft
+            .byte C_STEAM,23,24,227
+            .byte C_SPIDER,38,30,130
+            .byte C_BLOCK,0,8,140,8,8, C_PIC,P_CAN,10,116
+            .byte C_THORN,4,212,4, C_THORN,33,212,5
+            .byte C_PIC,P_VINE,6,24
+            .byte C_MOTE,8,36,180
+            .byte C_END
+room5:      .byte C_BACK,PANE, C_EDGES,1+2+8                    ; broken panes
+            .byte C_STEAM,23,90,239
+            .byte C_DRAFT,8,33,64,14,40
+            .byte C_BLOCK,1,12,24,2,70, C_HANG,12,94,1
+            .byte C_DRIP,40,24,220
+            .byte C_STEAM,5,70,227
+            .byte C_THORN,32,212,2, C_PIC,P_FERN,42,196
+            .byte C_MOTE,9,20,36, C_MOTE,10,170,44
+            .byte C_END
+room4:      .byte C_BACK,PANE, C_EDGES,2+4                      ; fern stair
+            .byte C_STEAM,23,24,227
+            .byte C_BLOCK,0,1,120,12,8, C_PIC,P_FERN,3,88
+            .byte C_BLOCK,0,37,186,12,8, C_PIC,P_CAN,42,162
+            .byte C_BEETLE,20,80,160
+            .byte C_THORN,34,212,2, C_PIC,P_VINE,40,24
+            .byte C_MOTE,11,20,196, C_MOTE,12,72,60
+            .byte C_END
+
+; ---- roof ----
+room0:      .byte C_BACK,SKY, C_EDGES,2+8                       ; the ridge
+            .byte C_STEAM,23,60,239
+            .byte C_PIC,P_MOON,5,40
+            .byte C_DRAFT,16,32,90,16,50
+            .byte C_BLOCK,7,8,150,6,8
+            .byte C_THORN,34,212,5
+            .byte C_MOTE,13,40,124
+            .byte C_END
+room1:      .byte C_BACK,SKY, C_EDGES,1+2                       ; night flyers
+            .byte C_STEAM,10,80,227, C_STEAM,34,60,227
+            .byte C_BEETLE,60,130,72, C_BEETLE,60,130,164
+            .byte C_THORN,16,212,8
+            .byte C_BLOCK,7,42,48,7,8
+            .byte C_MOTE,14,96,112
+            .byte C_END
+room2:      .byte C_BACK,SKY, C_EDGES,1+2+8                     ; top of the shaft
+            .byte C_STEAM,23,80,239
+            .byte C_SPIDER,12,30,160
+            .byte C_COG,36,110, C_BLOCK,7,36,150,4,78
+            .byte C_MOTE,15,152,52, C_MOTE,16,20,196
+            .byte C_STEAM,7,90,227
+            .byte C_END
+room3:      .byte C_BACK,SKY, C_EDGES,1                         ; the rooftop bed
+            .byte C_PIC,P_MOON,42,30
+            .byte C_STEAM,8,70,227
+            .byte C_BLOCK,1,18,130,2,98, C_THORN,18,114,1
+            .byte C_BEETLE,100,170,70
+            .byte C_DRIP,28,24,220
+            .byte C_BED,40,204
+            .byte C_MOTE,17,104,204
+            .byte C_END
+
+; ==== level 2, the waterworks ====
+water0:     .byte C_BACK,SKY, C_EDGES,2                         ; the roof tanks
+            .byte C_STEAM,20,70,227, C_PIC,P_MOON,5,120, C_BLOCK,7,33,150,8,78
+            .byte C_DRIP,28,24,220, C_MOTE,0,148,120, C_MOTE,1,40,196, C_END
+water1:     .byte C_BACK,SKY, C_EDGES,1+2+8                     ; the overflow
+            .byte C_STEAM,23,80,239, C_DRIP,14,24,220, C_DRIP,38,24,220
+            .byte C_BLOCK,0,2,150,8,8, C_PIC,P_CAN,3,126, C_THORN,34,212,3
+            .byte C_HANG,32,24,3, C_MOTE,2,48,110, C_MOTE,3,176,190, C_END
+water2:     .byte C_BACK,PIPE, C_EDGES,1+2                      ; standpipes
+            .byte C_STEAM,8,60,227, C_STEAM,24,60,227, C_BLOCK,7,16,24,3,90
+            .byte C_BLOCK,7,30,130,3,98, C_SPIDER,39,30,130, C_THORN,36,212,4
+            .byte C_MOTE,4,104,190, C_MOTE,5,180,50, C_END
+water3:     .byte C_BACK,PIPE, C_EDGES,1+8                      ; the gauge room
+            .byte C_STEAM,23,90,239, C_COG,8,150, C_BEETLE,120,176,44
+            .byte C_BLOCK,0,36,140,13,8, C_PIC,P_LAMP,14,24, C_THORN,33,212,1
+            .byte C_MOTE,6,176,116, C_MOTE,7,176,200, C_END
+water7:     .byte C_BACK,PIPE, C_EDGES,1+4                      ; the drop pipe
+            .byte C_STEAM,23,24,227, C_DRIP,12,24,220, C_DRIP,34,24,220
+            .byte C_BLOCK,1,40,24,2,80, C_HANG,40,104,1, C_STEAM,44,50,227
+            .byte C_THORN,30,212,4, C_MOTE,8,178,50, C_MOTE,9,68,200, C_END
+water6:     .byte C_BACK,PIPE, C_EDGES,1+2+8                    ; the blower
+            .byte C_STEAM,23,80,239, C_DRAFT,16,4,64,14,50, C_COG,34,50
+            .byte C_THORN,34,212,5, C_PIC,P_VINE,45,24, C_MOTE,10,150,176
+            .byte C_END
+water5:     .byte C_BACK,PIPE, C_EDGES,1+2+4                    ; two spiders
+            .byte C_STEAM,23,24,227, C_SPIDER,12,30,150, C_SPIDER,36,60,140
+            .byte C_STEAM,5,70,227, C_STEAM,44,60,227, C_THORN,32,212,2, C_PIC,P_WEB,1,24
+            .byte C_MOTE,11,40,196, C_MOTE,12,164,50, C_END
+water4:     .byte C_BACK,PIPE, C_EDGES,2+8                      ; the settling tank
+            .byte C_STEAM,23,90,239, C_BEETLE,116,180,110
+            .byte C_BLOCK,0,1,130,10,8, C_PIC,P_FERN,2,98, C_THORN,14,212,2
+            .byte C_MOTE,13,40,60, C_MOTE,14,20,196, C_END
+water8:     .byte C_BACK,BRICK, C_EDGES,2+4                     ; the pump
+            .byte C_STEAM,23,24,227, C_COG,34,40, C_BLOCK,7,6,150,6,78
+            .byte C_STEAM,44,90,227, C_THORN,29,212,3, C_MOTE,15,38,120
+            .byte C_MOTE,16,150,150, C_END
+water9:     .byte C_BACK,BRICK, C_EDGES,1+2                     ; the filters
+            .byte C_STEAM,6,60,227, C_BLOCK,7,12,24,3,100, C_STEAM,17,50,227
+            .byte C_BLOCK,7,24,120,3,108, C_STEAM,30,60,227
+            .byte C_BLOCK,7,36,24,3,100, C_THORN,40,212,3, C_MOTE,17,112,196
+            .byte C_END
+water10:    .byte C_BACK,BRICK, C_EDGES,1+2+4                   ; the intake
+            .byte C_STEAM,23,24,227, C_SPIDER,14,30,150, C_DRAFT,8,32,64,13,60
+            .byte C_THORN,4,212,5, C_THORN,34,212,3, C_PIC,P_LAMP,42,24, C_END
+water11:    .byte C_BACK,BRICK, C_EDGES,1                       ; the reed bed
+            .byte C_STEAM,8,70,227, C_BLOCK,1,18,24,2,110, C_HANG,18,134,1
+            .byte C_STEAM,26,80,227, C_BEETLE,120,176,90, C_DRIP,34,24,220
+            .byte C_PIC,P_WEB,1,24, C_BED,40,204, C_END
+
+; ==== level 3, the clock tower ====
+tower9:     .byte C_BACK,BRICK, C_EDGES,1                       ; the winding room
+            .byte C_STEAM,10,80,227, C_COG,20,134, C_STEAM,38,60,227
+            .byte C_THORN,22,212,4, C_BEETLE,120,176,150, C_PIC,P_LAMP,30,24
+            .byte C_MOTE,0,164,50, C_MOTE,1,54,196, C_END
+tower8:     .byte C_BACK,BRICK, C_EDGES,2+4                     ; the counterweight
+            .byte C_STEAM,23,24,227, C_SPIDER,36,30,125, C_BLOCK,0,1,130,12,8
+            .byte C_THORN,12,212,3, C_THORN,31,212,2, C_MOTE,2,20,196
+            .byte C_MOTE,3,24,100, C_END
+tower4:     .byte C_BACK,CLOCK, C_EDGES,2+8                     ; the escapement
+            .byte C_STEAM,23,60,239, C_COG,8,26, C_COG,8,152
+            .byte C_DRAFT,8,32,64,15,50, C_COG,36,170, C_MOTE,4,14,100, C_END
+tower5:     .byte C_BACK,CLOCK, C_EDGES,1+4                     ; the pendulum
+            .byte C_STEAM,5,50,227, C_BLOCK,1,12,120,2,108, C_THORN,12,104,1
+            .byte C_STEAM,23,24,227, C_SPIDER,34,30,136, C_STEAM,44,70,227
+            .byte C_THORN,29,212,2, C_MOTE,5,180,70, C_MOTE,6,152,196, C_END
+tower1:     .byte C_BACK,SKY, C_EDGES,1+2+8                     ; the parapet
+            .byte C_STEAM,23,50,239, C_BEETLE,20,60,80, C_BEETLE,120,180,150
+            .byte C_THORN,10,212,3, C_THORN,33,212,5, C_MOTE,7,164,50
+            .byte C_MOTE,8,30,196, C_END
+tower0:     .byte C_BACK,SKY, C_EDGES,2                         ; the weather vane
+            .byte C_PIC,P_MOON,36,30, C_STEAM,14,60,227, C_COG,26,110
+            .byte C_BLOCK,7,1,120,8,8, C_DRIP,20,24,220, C_MOTE,9,24,60
+            .byte C_MOTE,10,30,196, C_END
+tower2:     .byte C_BACK,SKY, C_EDGES,1+8                       ; the bell
+            .byte C_STEAM,23,90,239, C_SPIDER,12,30,150, C_COG,33,44
+            .byte C_COG,41,152, C_THORN,5,212,4, C_MOTE,11,180,70
+            .byte C_MOTE,12,150,196, C_END
+tower6:     .byte C_BACK,CLOCK, C_EDGES,2+4                     ; the gear train
+            .byte C_STEAM,23,24,227, C_COG,11,30, C_COG,11,160
+            .byte C_DRIP,33,24,220, C_DRIP,40,24,220, C_THORN,32,212,6
+            .byte C_MOTE,13,24,120, C_END
+tower7:     .byte C_BACK,CLOCK, C_EDGES,1+4+8                   ; the dial
+            .byte C_STEAM,23,24,239, C_SPIDER,12,40,170, C_BLOCK,0,37,130,12,8
+            .byte C_PIC,P_CAN,44,106, C_BEETLE,130,176,44, C_MOTE,14,160,80
+            .byte C_MOTE,15,180,204, C_END
+tower11:    .byte C_BACK,BRICK, C_EDGES,1+4                     ; the works
+            .byte C_STEAM,23,24,227, C_DRIP,12,24,220, C_COG,34,40
+            .byte C_THORN,5,212,5, C_THORN,30,212,2, C_MOTE,16,172,190, C_END
+tower10:    .byte C_BACK,BRICK, C_EDGES,2                       ; the key
+            .byte C_STEAM,40,60,227, C_BLOCK,7,26,24,3,90
+            .byte C_BLOCK,7,26,176,3,52, C_STEAM,14,60,227, C_BEETLE,40,90,80
+            .byte C_PIC,P_WEB,1,24, C_MOTE,17,20,150, C_END
+tower3:     .byte C_BACK,SKY, C_EDGES,8                         ; the lantern room
+            .byte C_STEAM,23,50,239, C_SPIDER,15,30,140, C_COG,32,90
+            .byte C_THORN,33,212,4, C_DRIP,44,24,220, C_PIC,P_MOON,40,30
+            .byte C_BED,4,204, C_END

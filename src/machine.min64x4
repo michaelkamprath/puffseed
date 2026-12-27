@@ -1,0 +1,20 @@
+; ------------------------------------------------------------------
+; Lets one source build for both machines. The machine follows from
+; the instruction set configuration given to BespokeASM.
+;
+; The Redux renamed the 'store A' instructions from ST_ to SD_, and it
+; uses the names STZ, STB and STT for a subtraction. The game is written
+; with the original names, in upper case, and they are mapped here.
+; Include this file before any code.
+; ------------------------------------------------------------------
+#if __LANGUAGE_NAME__ == slu4-min64x4-redux-asm
+#require __LANGUAGE_VERSION__ >= 1.4.0
+#define STZ SDZ
+#define STB SDB
+#define STT SDT
+#define STR SDR
+#define STS SDS
+#else
+#require __LANGUAGE_NAME__ == slu4-min64x4-asm
+#require __LANGUAGE_VERSION__ >= 1.1.0
+#endif
