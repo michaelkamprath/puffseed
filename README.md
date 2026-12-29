@@ -53,11 +53,13 @@ Type `receive` on the Minimal, send the HEX file for your machine, then start it
 
 Both are built from the same source. `src/machine.min64x4` maps the instructions that the Redux renamed, so write them with the original names (`STZ`, `STB`, `STT`) in upper case.
 
+The game keeps these areas for itself. Each is given as the most that any version uses, so treat all of it as taken:
+
 | Memory | Use |
 |---|---|
-| `$8000-$E0FF` | code, rooms, graphics, lookup tables (25 KB; `$E100-$EFFF` is free) |
-| `$1000-$3FFF` | clean playfield copy, objects, collision zones, mote flags, the background behind motes and cogs |
-| `$00-$7A` | zero page variables: the game uses `ZERO_PAGE_APPS` and, from `$45` on, `ZERO_PAGE_LIBS` too |
+| `$8000-$EFFF` | the program: code, rooms, graphics, lookup tables and, with speech, the speech data. The speech versions fill it to `$EFFF`, the others end at `$E0FF`. |
+| `$1000-$3FFF` | working memory: clean playfield copy, objects, collision zones, mote flags, the background behind motes and cogs |
+| `$00-$7F` | the whole user zero page: the game's variables are in `ZERO_PAGE_APPS` and `ZERO_PAGE_LIBS` up to `$7A`, and the speech library has `$40-$44` |
 
 - `src/puffseed.min64x4` - the game. Speeds are the constants under "tuning"; the frame rate is the spin count in `FrameWait`.
 - `src/machine.min64x4` - the differences between the two machines.
