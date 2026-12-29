@@ -64,14 +64,14 @@
 ;   columns - 1" and the rows "y" to "y + height - 1": columns and
 ;   height are sizes, not the far edge. Patterns: 0 planks,
 ;   1 bricks, 2 soil, 3 black, 4 white, 6 chain, 7 riveted iron,
-;   9 and 10 a line at the right and at the left edge of a column.
+;   11 and 8 a line at the right and at the left edge of a column.
 ;       C_BLOCK,0,36,140,13,8   a shelf from column 36 to the wall
 ;
 ; C_FILL, pattern, column, y, columns, height
 ;   The same area, but only a picture: the seed passes through it.
-;       C_FILL,9,17,24,1,16, C_FILL,10,18,24,1,16
-;   a chain from the ceiling to the cog at column 16: patterns 9
-;   and 10 are the right and the left edge of a column, so the two
+;       C_FILL,11,17,24,1,16, C_FILL,8,18,24,1,16
+;   a chain from the ceiling to the cog at column 16: patterns 11
+;   and 8 are the right and the left edge of a column, so the two
 ;   make one line in the middle of the cog's four columns.
 ;
 ; C_PIC, picture, column, y
@@ -109,10 +109,14 @@
 ;
 ; C_DRAFT, way, column, y, columns, height
 ;   Air that pushes the seed: way 8 to the left, 16 to the right.
-;   The area is given as for C_BLOCK. It is drawn black, with rows
-;   of arrows that point the way, one row to every 16 rows that
-;   fit into the height, which has to be 16 or more.
-;       C_DRAFT,16,32,90,16,50
+;   The area is given as for C_BLOCK. It shows as gusts of wind
+;   over the backdrop, whose curls show the way. A gust is 3
+;   columns long and 8 rows high. Two are in the top corners and
+;   two in the bottom corners; between them, 24 rows apart, come
+;   by turns one in the middle and two at the edges. The area
+;   has to be 7 columns wide and 8 rows high or more, and its y
+;   a multiple of 8.
+;       C_DRAFT,16,32,88,16,56
 ;
 ; C_MOTE, id, x/2, y
 ;   A mote of light, 16 pixels wide and high. In x/2, NOT a column.
@@ -258,7 +262,7 @@ room9:      .byte C_BACK,BRICK, C_EDGES,1+2+4                   ; first shaft
             .byte C_END
 room10:     .byte C_BACK,BRICK, C_EDGES,1+2                     ; the drive wheels
             .byte C_STEAM,6,60,227
-            .byte C_COG,16,40, C_FILL,9,17,24,1,16, C_FILL,10,18,24,1,16, C_COG,28,120
+            .byte C_COG,16,40, C_FILL,11,17,24,1,16, C_FILL,8,18,24,1,16, C_COG,28,120
             .byte C_BLOCK,7,28,196,4,32
             .byte C_STEAM,38,70,227
             .byte C_THORN,12,212,5, C_THORN,33,212,2
@@ -314,7 +318,7 @@ room4:      .byte C_BACK,PANE, C_EDGES,2+4                      ; fern stair
 room0:      .byte C_BACK,SKY, C_EDGES,2+8                       ; the ridge
             .byte C_STEAM,23,60,239
             .byte C_PIC,P_MOON,5,40
-            .byte C_DRAFT,16,32,90,16,50
+            .byte C_DRAFT,16,32,88,16,56
             .byte C_BLOCK,7,8,150,6,8
             .byte C_THORN,34,212,5
             .byte C_MOTE,13,40,124

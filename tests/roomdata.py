@@ -25,7 +25,7 @@ plant0: .byte C_BACK,BRICK, C_EDGES,1+2
         .byte C_COG,12, C_STEAM,8,60,227
         .byte C_SPIDER,12,150,30
         .byte C_BLOCK,0,44,140,8,8
-        .byte C_DRAFT,8,10,64,8,12
+        .byte C_DRAFT,8,10,66,8,28
         .byte C_MOTE,4,20,40, C_MOTE,5,40,40, C_MOTE,6,60,40, C_MOTE,7,80,40
         .byte C_MOTE,8,20,90, C_MOTE,9,40,90, C_MOTE,10,60,90, C_MOTE,11,80,90
         .byte C_MOTE,12,20,150, C_MOTE,13,29,160
@@ -38,7 +38,7 @@ PLANTED_FAULTS = (
     "plant0: C_COG takes 2 numbers, but has 1: 12",
     "plant0: C_SPIDER,12,150,30 has its ends the wrong way round",
     "plant0: C_BLOCK,0,44,140,8,8 reaches column 51",
-    "plant0: C_DRAFT,8,10,64,8,12 is lower than 16 rows",
+    "plant0: C_DRAFT,8,10,66,8,28 cuts a gust of wind",
     "plant0: C_MOTE,13,29,160 shares bytes with another mote",
     "plant0: 11 motes and 0 cogs keep 528 bytes of the background, "
     "the most is 480",
@@ -203,8 +203,8 @@ def room_faults(rooms, label, faults, extra=()):
                 faults.append(f"{label}: {text} reaches row {end - 1}")
             if name == "C_DRAFT" and a[0] not in (8, 16):
                 faults.append(f"{label}: {text} blows neither way")
-            if name == "C_DRAFT" and a[4] < 16:
-                faults.append(f"{label}: {text} is lower than 16 rows")
+            if name == "C_DRAFT" and (a[3] < 7 or a[2] % 8 or a[4] < 8):
+                faults.append(f"{label}: {text} cuts a gust of wind")
             if ends and ends[0] >= ends[1]:
                 faults.append(
                     f"{label}: {text} has its ends the wrong way round"

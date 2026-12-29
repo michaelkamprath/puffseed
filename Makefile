@@ -88,12 +88,12 @@ social-preview: build/puffseed.hex build/puffseed.sym emu
 	$(NEED_PYTHON)
 	python3 tools/social_preview.py
 
-CHECKS = keyboard key_bytes pause pause_escape escape_quits gameover hud difficulty levels extra_seed mote_hint pendulum room_data art_fresh mote_whole mote_steam flames cog_whole draft level_select monster_speed moth jam boss title_moth title_steam walls1 walls2 walls3 walls4 walls5 entrances1 entrances2 entrances3 entrances4 clean_screen1 clean_screen2 clean_screen3 clean_screen4 clean_screen5
+CHECKS = keyboard key_bytes pause pause_escape escape_quits gameover hud difficulty levels extra_seed mote_hint sparks pendulum room_data art_fresh mote_whole mote_steam flames cog_whole draft level_select monster_speed moth jam boss title_moth title_steam walls1 walls2 walls3 walls4 walls5 entrances1 entrances2 entrances3 entrances4 clean_screen1 clean_screen2 clean_screen3 clean_screen4 clean_screen5
 # complete games: difficulty (0 easy, 1 normal, 2 hard) and the bot's random seed
 # The bot does not win every game. These are games it wins, to show that the
 # levels can be finished. Speech changes the timing, so it needs other seeds.
-GAMES = 0-51 1-69 1-83 2-1-1 2-51-2 2-51-3 2-54-4 2-1-5
-GAMES_SPEECH = 0-53 1-54 1-56 2-1-1 2-51-2 2-51-3 2-54-4 2-1-5
+GAMES = 0-59 1-62 1-64 2-1-1 2-51-2 2-53-3 2-54-4 2-1-5
+GAMES_SPEECH = 0-54 1-53 1-58 2-1-1 2-51-2 2-51-3 2-58-4 2-1-5
 TESTS = $(CHECKS:%=check-%) $(GAMES:%=play-%)
 TESTS_SPEECH = $(CHECKS:%=check-%) check-speech check-puff check-mote_sound $(GAMES_SPEECH:%=play-%)
 test: test-original test-redux test-original-speech test-redux-speech

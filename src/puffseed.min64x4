@@ -8,6 +8,7 @@
 ;
 ; Code and data: $8000-$EFFF.  RAM: the zero page to $7F, $1000-$3FFF.
 ;   $1000-$3BBF  clean copy of the playfield (50 bytes x 224 rows)
+;   $3BF4-$3BFF  the rooms of the level that were seen
 ;   $3C00-$3CFF  16 moving objects, 16 bytes each
 ;   $3D00-$3DFF  50 collision zones, 5 bytes each
 ;   $3C00-$3DFF  also the background behind the plant that grows at the end
@@ -22,6 +23,8 @@
 #endif
 
 VIEW      = $430C
+VIEW_LOW  = $0C            ; a line's address: low byte tab_sl6 of the line + this, high tab_vhi
+VISITED   = $3BF4          ; 12 bytes to the end of the page: rooms seen, by roomno
 BGBUF     = $1000
 OBJS      = $3C00
 ZONES     = $3D00
@@ -67,6 +70,13 @@ CRASHTIME = 50             ; frames from the last jam until the wreckage is gone
 SHORT_STEAM = 60           ; a column of steam lower than this has one wisp
 SETTLE    = 50             ; frames on a surface before rooting
 GROWTIME  = 160            ; work units per row that the plant grows
+SPARK_RING = $A0           ; widest ring of sparks, in 3/16 pixels: radius 30
+SPARK_GROW = $10           ; what the ring grows or shrinks by in a step
+SPARK_TURN = 74            ; steps that the ring grows and turns, 32 to a turn
+SPARK_Y   = 200            ; line of the ring's centre, about that of the seed's
+SPARKTIME = 120            ; work units of the shortest step
+SOIL      = 210            ; first line of the soil in the bed
+SINK      = 3              ; lines that the seed sinks in a step
 FRAMEROWS = 255            ; work units per frame, sets the game speed
 
 ; ------------------------------------------------------------------
@@ -172,18 +182,30 @@ hitbox_right:       .byte 0
 hitbox_top:         .byte 0
 hitbox_bottom:      .byte 0
 zones_touched:      .byte 0          ; zone types touched
-; current object, copied in and out of OBJS
+; current object, copied in and out of OBJS. The second names are those of
+; the sparks before the plant grows, when no object is run any more
 object:
+spark_radius:                        ; of the ring, in 3/16 pixels
 object_type:        .byte 0
+spark_angle:                         ; of the first spark, 32 to a turn
 object_x:           .2byte 0         ; pixel x
+spark_wait:                          ; length of a step, in SPARKTIME
 object_y:           .byte 0
+spark_waits_left:
 object_min:         .byte 0          ; limits
+spark_steps:                         ; steps left to turn
 object_max:         .byte 0
+spark_index:                         ; spark being drawn
 object_speed:       .byte 0          ; speed / direction
+spark_x:                             ; its x from the left of the plot
 object_clock:       .byte 0
+spark_centre:                        ; the radius in pixels
 object_old_column:  .byte 0          ; old column, y
+spark_bits:                          ; its pixels in the screen byte
 object_old_y:       .byte 0
+scaled:                              ; Scale: result
 object_mote_id:     .byte 0          ; state / mote id
+scale_bits:                          ; Scale: bits of the radius left
 object_half_width:  .byte 0          ; hit size: half width, height
 object_height:      .byte 0
 object_end:
@@ -240,6 +262,7 @@ entry_vy:           .byte 0
 #ifdef SPEECH_ENABLED
 next_phrase:        .byte 0          ; SAY_ number of the waiting phrase, 0 = none
 speaking:           .byte 0          ; SAY_ number of the last one that started
+bloom_phrase:       .byte 0          ; SAY_ number for when the plant rises
 #endif
 state_end:
 #emit
@@ -324,11 +347,10 @@ new_game:       CLZ level
 new_game_at:    CLV score MIZ 4,lives
 start_level:    CLZ nmotes CLZ dead CLZ won MZZ puffs_max,puffs
                 MIZ 3,moth_rest
-                MIZ 32,count CLZ index
-  .clear_motes: LDI 0 SZP index,BYTE1(MOTES) INZ index DEZ count FNE .clear_motes
                 CLZ index
-  .clear_visited: LDZ index ADI LSB(visited) STZ data_ptr LDI BYTE1(visited) ACI 0 STZ data_ptr+1
-                LDI 0 STT data_ptr INZ index CIZ 12,index FNE .clear_visited
+  .clear_motes: LDI 0 SZP index,BYTE1(MOTES) INZ index CPI 32 FNE .clear_motes
+                MIZ LSB(VISITED),index
+  .clear_visited: LDI 0 SZP index,BYTE1(VISITED) INZ index FNE .clear_visited
                 JPS ClearScreen JPS DrawHudFrame
                 MZZ level,index LZB index,level_start STZ roomno
                 LZB index,level_motes STZ motes_needed
@@ -375,7 +397,7 @@ game_won:       INZ level CPI LEVELS FCS .finished
                   CIZ 4,lives FCS .bloom INZ lives
   .bloom:         JPS DrawHud
 #ifdef SPEECH_ENABLED
-                  LDI SAY_ROOTED JAS Say
+                  MIZ SAY_ROOTED,bloom_phrase
 #endif
                   JPS GrowBloom
                   MIV text_rooted,text_ptr JPS DrawTextAt
@@ -393,7 +415,7 @@ game_won:       INZ level CPI LEVELS FCS .finished
   .bonus:       MIV 250,number JPS AddScore DEZ count FNE .bonus
                 JPS NewHigh JPS DrawHud
 #ifdef SPEECH_ENABLED
-                LDI SAY_WON JAS Say
+                MIZ SAY_WON,bloom_phrase
 #endif
                 JPS GrowBloom
                 MIV text_won1,text_ptr JPS DrawTextAt
@@ -402,7 +424,7 @@ game_won:       INZ level CPI LEVELS FCS .finished
 
 ; A plant rises from the bed, then its flower opens. Each step is drawn in the
 ; background on a clean copy of the plot, then shown, so nothing flickers.
-GrowBloom:      JPS ShowBG                          ; the creatures leave
+GrowBloom:      JPS Sparkle                         ; ends with ShowBG
                 LDI 0 JAS CopyPlot
                 MIZ 2,count                         ; rows of the bud above the bed
   .rise:        LDI 1 JAS CopyPlot
@@ -458,13 +480,13 @@ Pause:          MIV text_paused,text_ptr JPS DrawTextAt
                 MIV text_resume,text_ptr JPS DrawTextAt
   .wait:        JPS ReadPad JPS WaitFrame
                 JPS EscPressed BNE title
-                LDZ input_pressed ANI K_PAUSE+K_FIRE CPI 0 BEQ .wait
+                LDZ input_pressed ANI K_PAUSE+K_FIRE CPI 0 FEQ .wait
                 CLZ input_pressed
                 MIZ 12,rect_column MIZ 104,rect_y MIZ 26,rect_columns MIZ 20,rect_rows JPA Restore
 
-NewHigh:        LDZ score+1 CPZ hiscore+1 FCC .no FGT .yes
-                LDZ score CPZ hiscore FCC .no
-  .yes:         MZZ score,hiscore MZZ score+1,hiscore+1
+NewHigh:        LDZ score+1 CPZ hiscore+1 BCC .no BGT .yes
+                LDZ score CPZ hiscore BCC .no
+  .yes:         MVV score,hiscore
   .no:          RTS
 
 ; score += number
@@ -607,12 +629,12 @@ CheckZones:     CLZ zones_touched
 
 MovePlayer:     JPS PlayerBox JPS CheckZones
                 MZZ zones_touched,surroundings       ; what the seed floats in
-                CIZ 0,grace BEQ .grace_done DEZ grace
+                CIZ 0,grace FEQ .grace_done DEZ grace
   .grace_done:  CIZ 0,puffing FEQ .puff_done DEZ puffing
   .puff_done:
                 ; sideways
                 CLZ ease_target
-                LDZ input_held ANI K_LEFT CPI 0 FEQ .not_left LDI V_SIDE SU.Z ease_target
+                LDZ input_held ANI K_LEFT CPI 0 BEQ .not_left LDI V_SIDE SU.Z ease_target
   .not_left:    LDZ input_held ANI K_RIGHT CPI 0 FEQ .not_right LDI V_SIDE AD.Z ease_target
   .not_right:   LDZ surroundings ANI Z_LEFT CPI 0 FEQ .no_draft_left LDI V_DRAFT SU.Z ease_target
   .no_draft_left: LDZ surroundings ANI Z_RIGHT CPI 0 FEQ .no_draft_right LDI V_DRAFT
@@ -630,8 +652,8 @@ MovePlayer:     JPS PlayerBox JPS CheckZones
                   LDZ puffs CPZ puffs_max FCS .ease_vertical
                     INZ puffs MIZ 1,hud
   .ease_vertical: MZZ player_vy,ease_value JPS Ease MZZ ease_value,player_vy
-                LDZ input_pressed ANI K_FIRE CPI 0 FEQ .nopuff
-                CIZ 0,puffs FEQ .nopuff
+                LDZ input_pressed ANI K_FIRE CPI 0 BEQ .nopuff
+                CIZ 0,puffs BEQ .nopuff
                   DEZ puffs MIZ 1,hud MIZ 10,puffing
 #ifdef SPEECH_ENABLED
                   JPS SayPuff
@@ -677,15 +699,15 @@ TouchBed:       LDZ nmotes CPZ motes_needed FCC .more
   .rts:         RTS
 
 DrawPlayer:     LDZ grace ANI 2 CPI 0 BNE .hide       ; blink while protected
-                CIZ 8,settle BCS .root
-                LDZ input_held ANI K_DOWN CPI 0 BNE .fold
+                CIZ 8,settle FCS .root
+                LDZ input_held ANI K_DOWN CPI 0 FNE .fold
                 CIZ 0,puffing FNE .puff
                 CIZ 128,player_vx BCS .left
                 CIZ 14,player_vx BCS .right
   .mid:         LDZ clock ANI 16 CPI 0 FNE .puff
                 MIV s_seed0,gfx_ptr JPA .draw
-  .puff:        MIV s_seed1,gfx_ptr FPA .draw
-  .fold:        MIV s_fold,gfx_ptr FPA .draw
+  .puff:        MIV s_seed1,gfx_ptr JPA .draw
+  .fold:        MIV s_fold,gfx_ptr JPA .draw
   .root:        MIV s_root,gfx_ptr FPA .draw
   .right:       MIV s_seedr,gfx_ptr FPA .draw
   .left:        CIZ 243,player_vx BCS .mid
@@ -711,14 +733,14 @@ LoseSeed:       CLZ dead CLZ puffing DEZ lives MIZ 1,hud
 #endif
                 MIZ 36,anim_timer
   .anim:        MIZ FRAMEROWS,frame_budget
-                LDZ anim_timer ANI 4 CPI 0 FEQ .off
+                LDZ anim_timer ANI 4 CPI 0 BEQ .off
                   MIV s_root,gfx_ptr MVV player_pixel_x,sprite_x MZZ player_pixel_y,sprite_y
                   MZZ player_old_column,old_column MZZ player_old_y,old_y
                   JPS DrawSprite MZZ new_column,player_old_column MZZ sprite_y,player_old_y
                   FPA .step
   .off:         JPS ErasePlayer
   .step:        JPS RunObjects
-                JPS FrameWait DEZ anim_timer FNE .anim
+                JPS FrameWait DEZ anim_timer BNE .anim
                 JPS ErasePlayer
                 CLZ dead CLZ hud JPS DrawHud
                 MVV entry_x,player_x MVV entry_y,player_y CLZ player_vx MZZ entry_vy,player_vy
@@ -730,17 +752,17 @@ LoseSeed:       CLZ dead CLZ puffing DEZ lives MIZ 1,hud
 ; checked for, because the edge is reached before they are: a closed side, and
 ; the part of an open one above and below its doorway.
 CheckExits:     LDZ dead CPI 0 BNE .rts
-                CIZ DOOR_TOP,hitbox_top BCC .vert
-                CIZ DOOR_END,hitbox_bottom BCS .vert
+                CIZ DOOR_TOP,hitbox_top FCC .vert
+                CIZ DOOR_END,hitbox_bottom FCS .vert
                 LDZ player_pixel_x+1 CPI 2 FCS .left        ; moved past 0
                 CPI 0 FNE .far
-                  CIZ 3,player_pixel_x BCS .vert
-  .left:          LDZ room_sides ANI 1 CPI 0 BEQ .vert
+                  CIZ 3,player_pixel_x FCS .vert
+  .left:          LDZ room_sides ANI 1 CPI 0 FEQ .vert
                   DEZ roomno MIV 362*16,player_x JPA EnterRoom
-  .far:         CIZ 112,player_pixel_x BCC .vert      ; 368 = $170
-                  LDZ room_sides ANI 2 CPI 0 BEQ .vert
-                  INZ roomno MIV 6*16,player_x FPA EnterRoom
-  .vert:        CIZ 18,player_pixel_y FCS .notup
+  .far:         CIZ 112,player_pixel_x FCC .vert      ; 368 = $170
+                  LDZ room_sides ANI 2 CPI 0 FEQ .vert
+                  INZ roomno MIV 6*16,player_x JPA EnterRoom
+  .vert:        CIZ 18,player_pixel_y BCS .notup
                   LDZ room_sides ANI 4 CPI 0 FEQ .rts
                   LDI 4 SU.Z roomno MIV 206*16,player_y MIZ V_RISE,player_vy FPA EnterRoom
   .notup:       CIZ 214,player_pixel_y FCC .rts
@@ -748,13 +770,12 @@ CheckExits:     LDZ dead CPI 0 BNE .rts
                   LDI 4 AD.Z roomno MIV 22*16,player_y FPA EnterRoom
   .rts:         RTS
 
-EnterRoom:      MZZ player_x,entry_x MZZ player_x+1,entry_x+1
-                MZZ player_y,entry_y MZZ player_y+1,entry_y+1 MZZ player_vy,entry_vy
+EnterRoom:      MVV player_x,entry_x
+                MVV player_y,entry_y MZZ player_vy,entry_vy
                 JPS PlayerBox
-                MZZ roomno,index LDZ index ADI LSB(visited) STZ data_ptr
-                LDI BYTE1(visited) ACI 0 STZ data_ptr+1
-                LDT data_ptr CPI 0 FNE .seen
-                  MIT 1,data_ptr MIV 50,number JPS AddScore
+                LDZ roomno ADI LSB(VISITED) STZ index
+                LZP index,BYTE1(VISITED) CPI 0 FNE .seen
+                  LDI 1 SZP index,BYTE1(VISITED) MIV 50,number JPS AddScore
   .seen:        MZZ level,index LZB index,level_rooms ADZ roomno LL1 STZ index
                 LZB index,room_table STZ room_ptr INZ index LZB index,room_table STZ room_ptr+1
                 CLZ settle CLZ bedmsg MIZ 24,grace MIZ 1,hud
@@ -808,7 +829,7 @@ cmdtable:       .2byte CmdBack,CmdBack,CmdEdges,CmdBlock,CmdFill,CmdPic,CmdThorn
 PollRow:        LDZ row ANI 3 CPI 0 BNE .rts JPA PollKey
   .rts:         RTS
 ; video_ptr = the first byte of line row on the screen
-VideoRow:       LZP row,BYTE1(tab_vlo) STZ video_ptr LZP row,BYTE1(tab_vhi) STZ video_ptr+1 RTS
+VideoRow:       LZP row,BYTE1(tab_sl6) ADI VIEW_LOW STZ video_ptr LZP row,BYTE1(tab_vhi) STZ video_ptr+1 RTS
 ; background address of column arg1, row "row" -> background_ptr
 BgAddr:         LZP row,BYTE1(tab_blo) ADZ arg1 STZ background_ptr
                 LZP row,BYTE1(tab_bhi) ACI 0 STZ background_ptr+1 RTS
@@ -822,7 +843,7 @@ CmdBack:        LDZ arg0 LL1 STZ index
   .col:         LDT gfx_ptr STT background_ptr INV gfx_ptr INV background_ptr
                 DEZ bytes_left FNE .col
                 JPS PollRow
-                 INZ row LDZ arg2 ADI 32 CPZ row FNE .row
+                 INZ row LDZ arg2 ADI 32 CPZ row BNE .row
                 LDI 5 AD.Z arg1 CPI 50 BCC .across
                 LDI 32 AD.Z arg2 CPI 240 BCC .down
                 RTS
@@ -856,19 +877,20 @@ CmdFill:        LDZ arg0 LL3 STZ fill_pattern
                 JPS BgAddr MZZ arg3,bytes_left
   .col:         LDZ value STT background_ptr INV background_ptr DEZ bytes_left FNE .col
                 LDZ row ANI 1 CPI 0 FNE .nokey JPS PollKey
-  .nokey:       INZ row DEZ arg4 FNE .row
+  .nokey:       INZ row DEZ arg4 BNE .row
                 JPA PollKey
 patterns:       .byte $00,$FF,$11,$00,$FF,$00,$44,$00     ; 0 wooden planks
                 .byte $FF,$01,$01,$01,$FF,$10,$10,$10     ; 1 bricks
                 .byte $AA,$44,$AA,$11,$AA,$44,$AA,$11     ; 2 soil
                 .byte $00,$00,$00,$00,$00,$00,$00,$00     ; 3 black
                 .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF     ; 4 white
-                .byte $00,$10,$08,$7C,$08,$10,$00,$00     ; 5 draft to the left:  <--
+                .byte $00,$00,$00,$00,$FF,$00,$FF,$00     ; 5 gust of wind: two lines
                 .byte $18,$18,$18,$18,$18,$18,$18,$18     ; 6 chain, thread
                 .byte $FF,$81,$A5,$81,$81,$A5,$81,$FF     ; 7 riveted iron
-                .byte $00,$08,$10,$3E,$10,$08,$00,$00     ; 8 draft to the right: -->
-                .byte $80,$80,$80,$80,$80,$80,$80,$80     ; 9 right edge and
-                .byte $01,$01,$01,$01,$01,$01,$01,$01     ; 10 left edge: a line between two columns
+                .byte $01,$01,$01,$01,$01,$01,$01,$01     ; 8 left edge: a line between two columns
+                .byte $00,$38,$44,$04,$F8,$00,$E0,$00     ; 9 the curls a gust ends in, to the left
+                .byte $00,$1C,$22,$20,$1F,$00,$07,$00     ; 10 and to the right
+                .byte $80,$80,$80,$80,$80,$80,$80,$80     ; 11 right edge of a column, as 8
 
 ; adds a zone of type zone_type for the area arg1 column, arg2 y, arg3 columns, arg4 height
 ZoneFromArgs:   LDZ arg1 LL2 STZ zone_left
@@ -920,7 +942,7 @@ CmdSteam:       LDZ arg0 LL2 STZ zone_left ADI 15 STZ zone_right
                 MZZ arg1,zone_top MZZ arg2,zone_bottom
                 MIZ Z_STEAM,zone_type JPS AddZone
                 PHSZ arg0 PHSZ arg1 PHSZ arg2
-                CIZ 239,arg2 FCS .nopipe             ; steam from the room below
+                CIZ 239,arg2 BCS .nopipe             ; steam from the room below
                 LDZ arg2 SUI 11 STZ arg2 MZZ arg0,arg1 MIV p_vent,gfx_ptr JPS DrawPic
   .nopipe:      PLS SUI 22 STZ object_max PLS STZ object_min PLS STZ arg0
                 JPS ColX LDI 8 ADV object_x
@@ -932,17 +954,31 @@ CmdSteam:       LDZ arg0 LL2 STZ zone_left ADI 15 STZ zone_right
                 LDZ object_max SUZ value STZ object_y MIZ 9,object_clock JPA NewObject
   .one:         RTS
 
-; A draft is black, with a row of arrows in the upper half of every 16 rows
-; that fit into it. They show which way it blows: pattern 5 to the left,
-; pattern 8 to the right. It has to be 16 rows high or more.
+; A draft shows as gusts of wind over what is behind it, so that one sees
+; how far it reaches: a row of two, at its left and its right edge, at the
+; top and at the bottom, and between them by turns a row of one in the middle
+; and a row of two, 24 rows apart.
+; A gust is two lines, three columns long (pattern 5), and over their last
+; column the curls they end in, which show the way it blows (pattern 9 to
+; the left, 10 to the right; bit 1 of that number is where the curls go).
+; It is black around its lines, so it shows on any backdrop. The zone is
+; added by then, so its bytes are free: zone_top is the curls' pattern,
+; zone_bottom the row of the lowest gusts. A pattern starts at every 8th
+; row, so a draft's top has to be one.
 CmdDraft:       MZZ arg0,zone_type JPS ZoneFromArgs
-                LDZ arg4 LR4 STZ count               ; whole bands; CmdFill keeps count
-                LDZ arg0 PHS                         ; the way; zone_type is temp, and lost
-                MIZ 3,arg0 JPS CmdFill               ; black; that leaves arg4 at 0
-                MIZ 5,arg0 PLS CPI Z_LEFT FEQ .band MIZ 8,arg0
-  .band:        MIZ 8,arg4 JPS CmdFill
-                LDI 16 AD.Z arg2 DEZ count FNE .band
-                RTS
+                LDZ arg0 LR3 ADI 8 STZ zone_top      ; the way, 8 or 16: 9 or 10
+                LDZ arg3 LR1 DEC ADZ arg1 STZ count  ; the middle; CmdFill keeps count
+                LDZ zone_bottom SUI 7 ANI $F8 STZ zone_bottom
+  .row:         JPS .pair
+                LDI 24 AD.Z arg2 ADI 8 CPZ zone_bottom FCS .last
+                MZZ count,arg1 JPS .one
+                LDI 24 AD.Z arg2 ADI 8 CPZ zone_bottom FCC .row
+  .last:        MZZ zone_bottom,arg2
+  .pair:        LDZ zone_left LR2 STZ arg1 JPS .one
+                LDZ zone_right LR2 SUI 2 STZ arg1
+  .one:         MIZ 5,arg0 MIZ 3,arg3 MIZ 8,arg4 JPS CmdFill
+                LDZ zone_top STZ arg0 ANI 2 AD.Z arg1
+                MIZ 1,arg3 MIZ 8,arg4 JPA CmdFill
 
 ; arg0 id, arg1 x/2, arg2 y
 CmdMote:        LZP arg0,BYTE1(MOTES) CPI 0 FNE .gone
@@ -1001,7 +1037,7 @@ CmdBed:         MZZ arg0,bed_column MZZ arg1,arg2 MZZ arg0,arg1 MIV p_bed,gfx_pt
 ; ------------------------------------------------------------------
 ; Moving objects
 ; ------------------------------------------------------------------
-NewObject:      LDZ nobj CPI MAXOBJ FCS .rts
+NewObject:      LDZ nobj CPI MAXOBJ BCS .rts
                 MIZ $FF,object_old_column
                 LDZ nobj LL4 STZ object_ptr MIZ BYTE1(OBJS),object_ptr+1
                 INZ nobj JPS SaveObj
@@ -1014,17 +1050,17 @@ SaveObj:        CLZ data_ptr+1 MIZ object,data_ptr MIZ object_end-object,bytes_l
 ObjBase:        LDZ object_ptr ANI $F0 STZ object_ptr RTS    ; back to its first byte
 LoadObj:        CLZ data_ptr+1 MIZ object,data_ptr MIZ object_end-object,bytes_left
   .loop:        LDT object_ptr STT data_ptr INZ data_ptr INZ object_ptr DEZ bytes_left FNE .loop
-                JPA ObjBase
+                FPA ObjBase
 
-RunObjects:                     LDZ nobj CPI 0 FEQ .rts
+RunObjects:                     LDZ nobj CPI 0 BEQ .rts
                 CLZ object_index
   .loop:        JPS ObjPtr
                 JPS PollKey
-                LDT object_ptr CPI 0 FEQ .next
+                LDT object_ptr CPI 0 BEQ .next
                   JPS LoadObj
                   JPS .call
                   JPS ObjPtr JPS SaveObj           ; drawing has changed object_ptr
-  .next:        INZ object_index LDZ nobj CPZ object_index FNE .loop
+  .next:        INZ object_index LDZ nobj CPZ object_index BNE .loop
   .rts:         RTS
   .call:        INZ object_clock LDZ object_type LL1 JAR objtable
 ObjPtr:         LDZ object_index LL4 STZ object_ptr MIZ BYTE1(OBJS),object_ptr+1 RTS
@@ -1052,15 +1088,15 @@ TouchObj:       MVV object_x,scratch CLZ scratch+2 LRZ scratch+1 RRZ scratch  ; 
                 LDZ object_y ADZ object_height SUI 2 CPZ hitbox_top FCC TouchNo
 TouchYes:       LDI 1 CPI 0 RTS                     ; also the ends of TouchObjWide
 TouchNo:        LDI 0 CPI 0 RTS
-HurtObj:        JPS TouchObj FEQ .rts
-                LDZ grace CPI 0 FNE .rts
+HurtObj:        JPS TouchObj BEQ .rts
+                LDZ grace CPI 0 BNE .rts
                 MIZ 1,dead
   .rts:         RTS
 
 ; Steam wisps are hidden while they overlap the seed, so it never flickers
-UpdateSteam:    LDI 2 SU.Z object_y CPZ object_min FCS .up
+UpdateSteam:    LDI 2 SU.Z object_y CPZ object_min BCS .up
                   MZZ object_max,object_y
-  .up:          JPS TouchObjWide BNE .hide
+  .up:          JPS TouchObjWide FNE .hide
                 LDZ object_clock LR2 ANI 3 CPI 3 FCC .frame_ready LDI 1
   .frame_ready: LL1 STZ index LZB index,steamtab STZ gfx_ptr INZ index LZB index,steamtab
                 STZ gfx_ptr+1
@@ -1070,8 +1106,8 @@ UpdateSteam:    LDI 2 SU.Z object_y CPZ object_min FCS .up
   .draw:        JPA DrawObj
   .hide:        MIZ 3,rect_columns MIZ 10,rect_rows JPA EraseObj
 steamtab:       .2byte s_steam0,s_steam1,s_steam2
-TouchObjWide:   CIZ 0,player_pixel_y FEQ .no
-                LDZ object_y SUI 24 FCC .check_above CPZ player_pixel_y FGT .no
+TouchObjWide:   CIZ 0,player_pixel_y BEQ .no
+                LDZ object_y SUI 24 BCC .check_above CPZ player_pixel_y BGT .no
   .check_above: LDZ object_y ADI 13 CPZ player_pixel_y FCC .no
                 MVV object_x,scratch LRZ scratch+1 RRZ scratch
                 LDZ scratch CPZ hitbox_right FLE .check_left SUZ hitbox_right CPI 8 FCS .no
@@ -1122,13 +1158,13 @@ CopySaved:      MVV object_min,object_ptr           ; object_max is its high byt
 ; shows the mote's part of the background
 ShowMote:       MZZ object_speed,rect_column MZZ object_y,rect_y
                 MIZ 3,rect_columns MIZ 16,rect_rows JPA Restore
-UpdateMote:     CIZ $FF,object_old_column FEQ .first
+UpdateMote:     CIZ $FF,object_old_column BEQ .first
                 JPS TouchObj BNE .take
                 ; It twinkles every 8 frames, each mote in another one. Not under the
                 ; seed's picture: showing the mote would wipe that until it is drawn.
                 LDZ object_clock ADZ object_index ANI 7 CPI 0 BNE .rts
-                LDZ player_old_column SUZ object_speed ADI 3 CPI 6 FCS .twinkle
-                LDZ player_old_y SUZ object_y ADI 21 CPI 37 BCC .rts
+                LDZ player_old_column SUZ object_speed ADI 3 CPI 6 BCS .twinkle
+                LDZ player_old_y SUZ object_y ADI 21 CPI 37 FCC .rts
   .twinkle:     LDI 1 JAS CopyMote
                 FPA .draw
   .first:       CLZ object_old_column LDI 0 JAS CopyMote
@@ -1164,22 +1200,22 @@ MonsterSpeed:   LDZ difficulty CPI 2 FNE .rts
 UpdateBeetle:   MZZ beetle_speed,temp JPS MonsterSpeed
                 CIZ 1,object_speed FNE .left
                   LDZ temp ADV object_x JPS HalfOf CPZ object_max FCC .face_right CLZ object_speed
-  .face_right:    MIV s_beetr0,gfx_ptr LDZ object_clock ANI 4 CPI 0 FEQ .draw
-                  MIV s_beetr1,gfx_ptr FPA .draw
+  .face_right:    MIV s_beetr0,gfx_ptr LDZ object_clock ANI 4 CPI 0 BEQ .draw
+                  MIV s_beetr1,gfx_ptr JPA .draw
   .left:          LDZ temp SUV object_x JPS HalfOf CPZ object_min FGT .face_left MIZ 1,object_speed
   .face_left:     MIV s_beetl0,gfx_ptr LDZ object_clock ANI 4 CPI 0 FEQ .draw MIV s_beetl1,gfx_ptr
   .draw:        JPS DrawObj JPA HurtObj
 HalfOf:         MVV object_x,scratch LRZ scratch+1 RRZ scratch LDZ scratch RTS
 
 UpdateSpider:   MZZ spider_speed,temp JPS MonsterSpeed
-                CIZ 1,object_speed BNE .up
+                CIZ 1,object_speed FNE .up
                   LDZ temp AD.Z object_y CPZ object_max FCC .choose_sprite CLZ object_speed FPA .choose_sprite
   .up:            LDZ temp SU.Z object_y CPZ object_min FGT .choose_sprite MIZ 1,object_speed
   .choose_sprite: MIV s_spid0,gfx_ptr LDZ object_clock ANI 8 CPI 0 FEQ .draw MIV s_spid1,gfx_ptr
   .draw:        JPS DrawObj JPA HurtObj
 
-UpdateDrip:     CIZ 0,object_speed BNE .fall
-                LDZ object_clock CPI 60 BCS .drop
+UpdateDrip:     CIZ 0,object_speed FNE .fall
+                LDZ object_clock CPI 60 FCS .drop
                 CPI 30 FCS .big
                   MIV s_drip0,gfx_ptr JPA DrawObj
   .big:           MIV s_drip1,gfx_ptr JPA DrawObj
@@ -1204,14 +1240,14 @@ UpdateCog:      CIZ $FF,object_old_column FNE .known
                   CLZ object_old_column CLZ object_speed LDI 0 JAS CopyHalf
                   FPA .frame_ready
   .known:       JPS MothAtCog FCS .turn
-                CIZ 1,moth_state FEQ .jam
+                CIZ 1,moth_state BEQ .jam
                 JPA HurtObj
-  .turn:        LDZ object_clock ANI 3 CPI 0 FNE .same
+  .turn:        LDZ object_clock ANI 3 CPI 0 BNE .same
                 INZ object_speed CPI 3 FCC .frame_ready CLZ object_speed
   .frame_ready: LDZ object_speed LL1 STZ index LZB index,cogtab STZ gfx_ptr INZ index
                 LZB index,cogtab STZ gfx_ptr+1
                 LDI 32 JAS HalfToBG LDI 32 JAS ShowHalf
-                LDZ frame_budget SUI 32 FGT .budget LDI 1   ; drawing takes time
+                LDZ frame_budget SUI 32 BGT .budget LDI 1   ; drawing takes time
   .budget:      STZ frame_budget
   .same:        JPA HurtObj
   .jam:         LDI 1 JAS CopyHalf                  ; its lower half falls away
@@ -1265,7 +1301,7 @@ MothAtCog:      JPS HalfOf STZ temp LDZ moth_x SUZ temp ADI 11 CPI 27 FCS .rts
 ; moth_state: 1 = a puff blows it away, 2 = it has jammed a cog
 UpdateMoth:     CIZ 2,moth_state BEQ .swallowed
                 CLZ moth_state
-                CIZ 0,hitbox_right FNE .playing  ; on the title there is no seed:
+                CIZ 0,hitbox_right BNE .playing  ; on the title there is no seed:
                   MIZ 1,temp MIZ 186,value MIZ 44,count  ; it flies from edge to edge
                   CIZ 0,object_speed FEQ .rightwards MIZ 2,value
   .rightwards:    JPS HalfOf CPZ value FNE .on_its_way
@@ -1276,11 +1312,11 @@ UpdateMoth:     CIZ 2,moth_state BEQ .swallowed
                 LDZ hitbox_left SUI 3 STZ value MZZ player_pixel_y,count
                 CLZ temp                             ; rests every 4th frame, or less often
                 LDZ object_clock ANZ moth_rest CPI 0 FEQ .slow INZ temp
-  .slow:        JPS MonsterSpeed CIZ 0,puffing BEQ .move
-                JPS HalfOf SUZ value ADI 40 CPI 80 BCS .move
-                LDZ object_y SUZ count ADI 48 CPI 96 BCS .move
+  .slow:        JPS MonsterSpeed CIZ 0,puffing FEQ .move
+                JPS HalfOf SUZ value ADI 40 CPI 80 FCS .move
+                LDZ object_y SUZ count ADI 48 CPI 96 FCS .move
                   MIZ 1,moth_state MIZ 3,temp        ; to the far corner
-                  JPS HalfOf CPZ value BCS .flee_right MIZ 8,value JPA .flee_vertical
+                  JPS HalfOf CPZ value FCS .flee_right MIZ 8,value FPA .flee_vertical
   .flee_right:    MIZ 176,value
   .flee_vertical: LDZ object_y CPZ count FCS .flee_down MIZ 30,count FPA .move
   .flee_down:     MIZ 196,count
@@ -1296,7 +1332,7 @@ UpdateMoth:     CIZ 2,moth_state BEQ .swallowed
   .wings:       MIV s_moth0,gfx_ptr LDZ object_clock ANI 4 CPI 0 FEQ .draw MIV s_moth1,gfx_ptr
   .draw:        JPS HalfOf STZ moth_x MZZ object_y,moth_y
                 JPS DrawObj JPA HurtObj
-  .swallowed:   CIZ LEVELS-1,level FNE .gone
+  .swallowed:   CIZ LEVELS-1,level BNE .gone
                 LDZ nmotes CPZ motes_needed FCS .last
                   CLZ moth_state                     ; another one comes from its perch
                   MZZ object_min,object_x CLZ object_x+1 LLV object_x
@@ -1330,7 +1366,7 @@ DrawPart:       LDZ sprite_x ANI 7 STZ temp
                 LDZ sprite_x LR3 STZ new_column
                 CIZ 0,sprite_x+1 FEQ .low LDI 32 AD.Z new_column
   .low:         MZZ sprite_y,row
-sprite_row:     LZP row,BYTE1(tab_vlo) ADZ new_column STZ video_ptr
+sprite_row:     LZP row,BYTE1(tab_sl6) ADI VIEW_LOW ADZ new_column STZ video_ptr
                 LZP row,BYTE1(tab_vhi) STZ video_ptr+1
                 LZP row,BYTE1(tab_blo) ADZ new_column STZ background_ptr
                 LZP row,BYTE1(tab_bhi) ACI 0 STZ background_ptr+1
@@ -1352,23 +1388,23 @@ shift_mask_high: LAP 0
 sprite_store_last: STT video_ptr
                 INZ row
                 LDZ row ANI 7 CPI 0 FNE .nokey JPS PollKey
-  .nokey:       DEZ rows_left BNE sprite_row
+  .nokey:       DEZ rows_left FNE sprite_row
                 LDZ frame_budget SUZ sprite_height FGT .store_budget LDI 1
   .store_budget: STZ frame_budget
 
                 LDZ old_column CPI $FF BEQ .rts
                 LDZ sprite_width INC STZ drawn_width
                 ; rows above or below the new position
-                LDZ sprite_y SUZ old_y FEQ .cols FCC .above
+                LDZ sprite_y SUZ old_y BEQ .cols FCC .above
                   CPZ sprite_height FCC .rows_down LDZ sprite_height
-  .rows_down:     STZ rect_rows MZZ old_y,rect_y FPA .restore_rows
+  .rows_down:     STZ rect_rows MZZ old_y,rect_y JPA .restore_rows
   .above:         NEG CPZ sprite_height FCC .rows_up LDZ sprite_height
   .rows_up:       STZ rect_rows LDZ old_y ADZ sprite_height SUZ rect_rows STZ rect_y
   .restore_rows:  MZZ old_column,rect_column MZZ drawn_width,rect_columns JPS Restore
   .cols:        ; columns left or right of it
-                LDZ new_column SUZ old_column BEQ .rts BCC .toleft
+                LDZ new_column SUZ old_column BEQ .rts FCC .toleft
                   CPZ drawn_width FCC .columns_right LDZ drawn_width
-  .columns_right: STZ rect_columns MZZ old_column,rect_column JPA .restore_columns
+  .columns_right: STZ rect_columns MZZ old_column,rect_column FPA .restore_columns
   .toleft:        NEG CPZ drawn_width FCC .columns_left LDZ drawn_width
   .columns_left:  STZ rect_columns LDZ old_column ADZ drawn_width SUZ rect_columns STZ rect_column
   .restore_columns: MZZ old_y,rect_y MZZ sprite_height,rect_rows JPA Restore
@@ -1379,18 +1415,18 @@ SpriteHeader:   LDT gfx_ptr STZ sprite_width INV gfx_ptr LDT gfx_ptr STZ sprite_
 
 ; Copies a rectangle of the background to the screen: rect_columns x
 ; rect_rows, from column rect_column and line rect_y
-Restore:        LZP rect_y,BYTE1(tab_vlo) ADZ rect_column STZ video_ptr
+Restore:        LZP rect_y,BYTE1(tab_sl6) ADI VIEW_LOW ADZ rect_column STZ video_ptr
                 LZP rect_y,BYTE1(tab_vhi) STZ video_ptr+1
                 LZP rect_y,BYTE1(tab_blo) ADZ rect_column STZ background_ptr
                 LZP rect_y,BYTE1(tab_bhi) ACI 0 STZ background_ptr+1
                 MZZ rect_columns,bytes_left
   .col:         LDT background_ptr STT video_ptr INV background_ptr INZ video_ptr
-                DEZ bytes_left BNE .col
+                DEZ bytes_left FNE .col
                 LDZ rect_y ANI 1 CPI 0 FNE .nokey JPS PollKey
-  .nokey:       INZ rect_y DEZ rect_rows BNE Restore
+  .nokey:       INZ rect_y DEZ rect_rows FNE Restore
                 RTS
 
-ShowBG:         CLZ rect_column MIZ 16,rect_y MIZ 50,rect_columns MIZ 224,rect_rows JPA Restore
+ShowBG:         CLZ rect_column MIZ 16,rect_y MIZ 50,rect_columns MIZ 224,rect_rows FPA Restore
 
 ClearScreen:    CLZ row
   .row:         JPS VideoRow
@@ -1409,10 +1445,10 @@ DrawText:       LDT text_ptr CPI 0 FEQ .rts
   .rts:         RTS
 DrawChar:       SUI 32 STZ gfx_ptr CLZ gfx_ptr+1 LLV gfx_ptr LLV gfx_ptr LLV gfx_ptr
                 LDI LSB(font) ADV gfx_ptr LDI BYTE1(font) AD.Z gfx_ptr+1
-                LZP row,BYTE1(tab_vlo) ADZ text_column STZ video_ptr
+                LZP row,BYTE1(tab_sl6) ADI VIEW_LOW ADZ text_column STZ video_ptr
                 LZP row,BYTE1(tab_vhi) STZ video_ptr+1
                 MIZ 8,bytes_left
-  .row:         LDT gfx_ptr STT video_ptr INV gfx_ptr LDI 64 ADV video_ptr DEZ bytes_left FNE .row
+  .row:         LDT gfx_ptr STT video_ptr INV gfx_ptr LDI 64 ADV video_ptr DEZ bytes_left BNE .row
                 INZ text_column JPA PollKey
 
 ; prints number as five digits
@@ -1420,7 +1456,7 @@ DrawNum:        MIV 10000,scratch JPS .digit MIV 1000,scratch JPS .digit
                 MIV 100,scratch JPS .digit MIV 10,scratch JPS .digit
                 LDZ number ADI '0' JAS DrawChar RTS
   .digit:       MIZ '0',digit
-  .sub:         LDZ number+1 CPZ scratch+1 FCC .out FGT .take
+  .sub:         LDZ number+1 CPZ scratch+1 BCC .out BGT .take
                 LDZ number CPZ scratch FCC .out
   .take:        LDZ scratch SUV number LDZ scratch+1 SU.Z number+1 INZ digit JPA .sub
   .out:         LDZ digit JAS DrawChar RTS
@@ -1459,7 +1495,7 @@ Pips:           LDI '*' STZ value CIZ 0,pips_lit FNE .on MIZ '.',value FPA .put
 text_hud:       .cstr "LIGHT:00/12 PUFFS:         SEEDS:     SCORE:"
 text_author:    .byte 1,3
                 .cstr "BY MICHAEL KAMPRATH 2026"
-text_version:   .cstr "V1.0.1"          ; the tag of the release has to match
+text_version:   .cstr "V1.0.2"          ; the tag of the release has to match
 text_title1:    .byte 8,84
                 .cstr "A SEED, SOME STEAM, A LONG WAY UP"
 text_title2:    .byte 7,104
@@ -1504,12 +1540,81 @@ text_won2:      .byte 8,104
 
 #include "rooms.min64x4"
 
-visited:            .fill 12,0
-
 #include "joysticklib.min64x4"
 #include "art.min64x4"
 #ifdef SPEECH_ENABLED
 #include "speechlib.min64x4"
-#include "speech.min64x4"                ; ends below the tables, which are at $DC00
+#include "speech.min64x4"                ; ends below the tables, which are at $DD00
 #endif
+
+; ------------------------------------------------------------------
+; The light of the motes. The seed moves to the middle of the bed. Sparks
+; leave it in a ring that turns slowly, fast and slowly again. Then the ring
+; draws together while the seed sinks into the soil, and the screen is drawn
+; without the creatures.
+; This is at the end, so that changing it moves no other code.
+; ------------------------------------------------------------------
+spark_masks:    .byte 3,12,48,192
+; 48 + 48 * sin(n * 360 / 32 degrees)
+circle:         .byte 48,57,66,75,82,88,92,95,96,95,92,88,82,75,66,57
+                .byte 48,39,30,21,14,8,4,1,0,1,4,8,14,21,30,39
+Sparkle:        LDZ bed_column LL3 ADI 20 SUZ player_pixel_x FEQ .centred
+                FMI .left
+                  INZ player_pixel_x FPA .moved
+  .left:          DEZ player_pixel_x
+  .moved:       JPS DrawPlayer JPS WaitFrame FPA Sparkle
+  .centred:     CLZ spark_radius
+                MIZ SPARK_TURN,spark_steps
+  .turn:        LDZ spark_steps SUI SPARK_TURN/2 FPL .wait
+                  NEG
+  .wait:        LR3 INC STZ spark_wait              ; long at both ends
+                CIZ SPARK_RING,spark_radius FCS .whole
+                  LDI SPARK_GROW AD.Z spark_radius
+  .whole:       JPS SparkStep DEZ spark_steps FNE .turn
+  .in:          LDI SPARK_GROW SU.Z spark_radius
+                LDI SINK AD.Z player_pixel_y JPS DrawPlayer
+                MZZ bed_column,rect_column MIZ SOIL,rect_y  ; the soil hides the seed
+                MIZ 8,rect_columns MIZ 240-SOIL,rect_rows JPS Restore
+                JPS SparkStep
+                CIZ 0,spark_radius FNE .in
+#ifdef SPEECH_ENABLED
+                MZZ bloom_phrase,next_phrase        ; said after the last chime
+#endif
+                JPA ShowBG
+
+; Turns the ring a step, shows it for spark_wait and takes it away again
+SparkStep:      INZ spark_angle JPS Sparks
+                MZZ spark_wait,spark_waits_left
+  .wait:        MIZ SPARKTIME,frame_budget JPS FrameWait
+                DEZ spark_waits_left FNE .wait
+#ifdef SPEECH_ENABLED
+                MIZ SAY_MOTE,next_phrase            ; the sparks chime
+#endif
+; Draws the sparks, or takes them away: each is 2 x 2 pixels that are
+; inverted on the screen, so the second time leaves it as it was
+Sparks:         LDI 48 JAS Scale STZ spark_centre
+                MIZ 8,spark_index
+  .next:        LDZ spark_index LL2 ADZ spark_angle ANI 31 STZ index
+                LAB circle JAS Scale
+                SUZ spark_centre ADI 32 STZ spark_x
+                LDZ index ADI 8 ANI 31 LAB circle JAS Scale
+                SUZ spark_centre ADI SPARK_Y STZ row
+                JPS VideoRow
+                LDZ spark_x LR3 ADZ bed_column AD.Z video_ptr
+                LDZ spark_x LR1 ANI 3 LAB spark_masks STZ spark_bits
+                XRT video_ptr STT video_ptr
+                LDI 64 ADV video_ptr                ; the line below
+                LDZ spark_bits XRT video_ptr STT video_ptr
+                JPS PollKey
+                DEZ spark_index BNE .next
+                RTS
+
+; A = A * spark_radius / 256
+Scale:          STZ value CLZ scaled MZZ spark_radius,scale_bits
+  .bit:         LDZ value LR1 STZ value
+                LDZ scale_bits AD.Z scale_bits FCC .zero
+                  LDZ value AD.Z scaled
+  .zero:        CIZ 0,scale_bits FNE .bit
+                LDZ scaled RTS
+
 #include "tables.min64x4"

@@ -21,7 +21,7 @@ Thorns, beetles, spiders, water drops, cogs and moths cost a seed. So does resti
 
 ## Levels and difficulty
 
-The first four levels have 12 rooms and 18 motes each. Finishing one refills your puffs. The bed opens before you have every mote, but only a level in which you found all 18 gives back a lost seed, up to four. Once the bed is open, the light counter at the top left counts towards the 18, and the screen after each level says whether you found them all.
+The first four levels have 12 rooms and 18 motes each. Finishing one refills your puffs. The bed opens before you have every mote, but only a level in which you found all 18 gives back a lost seed, up to four. Once the bed is open, the light counter at the top left counts towards the 18, and the screen after each level says whether you found them all. When the seed is planted, it moves to the middle of the bed, and the light it gathered leaves it as a ring of sparks that turns around it. Then the ring draws together while the seed sinks into the soil, and the plant grows there.
 
 | Level | Motes needed | |
 |---|---|---|
@@ -57,8 +57,8 @@ The game keeps these areas for itself. Each is given as the most that any versio
 
 | Memory | Use |
 |---|---|
-| `$8000-$EFFF` | the program: code, rooms, graphics, lookup tables and, with speech, the speech data. The speech versions fill it to `$EFFF`, the others end at `$E0FF`. |
-| `$1000-$3FFF` | working memory: clean playfield copy, objects, collision zones, mote flags, the background behind motes and cogs |
+| `$8000-$EFFF` | the program: code, rooms, graphics, lookup tables and, with speech, the speech data. The speech versions fill it to `$EFFF`, the others end at `$E1FF`. |
+| `$1000-$3FFF` | working memory: clean playfield copy, the rooms seen, objects, collision zones, mote flags, the background behind motes and cogs |
 | `$00-$7F` | the whole user zero page: the game's variables are in `ZERO_PAGE_APPS` and `ZERO_PAGE_LIBS` up to `$7A`, and the speech library has `$40-$44` |
 
 - `src/puffseed.min64x4` - the game. Speeds are the constants under "tuning"; the frame rate is the spin count in `FrameWait`.
@@ -71,7 +71,7 @@ The game keeps these areas for itself. Each is given as the most that any versio
 
 ## Speech
 
-With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-expansion-cards/tree/main/speech-synthesizer) at `$FEC0`, the game can announce the levels and what happens to your seed, each puff makes a soft hiss, each mote a short chime, and a lost seed a falling one. A fanfare tells that the bed is ready, two low notes that it needs more, and a crash that a cog is broken. This is a separate build, made by defining the symbol `SPEECH_ENABLED` (`-D SPEECH_ENABLED`, which `make speech` does). It needs the card: without one it can wait forever for an answer. The normal build contains no speech code or data, and never touches the card.
+With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-expansion-cards/tree/main/speech-synthesizer) at `$FEC0`, the game can announce the levels and what happens to your seed, each puff makes a soft hiss, each mote a short chime (the sparks around the planted seed chime the same way, and the level's last phrase follows as the plant rises), and a lost seed a falling one. A fanfare tells that the bed is ready, two low notes that it needs more, and a crash that a cog is broken. This is a separate build, made by defining the symbol `SPEECH_ENABLED` (`-D SPEECH_ENABLED`, which `make speech` does). It needs the card: without one it can wait forever for an answer. The normal build contains no speech code or data, and never touches the card.
 
 - `src/speechlib.min64x4` - the card's library, copied from minimal-64x4-expansion-cards. Its changes are listed at the top.
 - `src/speech.min64x4` - the phrases as TMS5220 data (3 KB), written by `tools/gen_speech.py`. The build does not need that script or its requirements.
@@ -79,7 +79,7 @@ With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-e
 - `make speech-preview` - writes WAV files of how the card will say each phrase to `build/speech-preview`.
 - `tools/lpc.py` - converts any WAV file to TMS5220 data, and back to a WAV file that sounds like the card.
 
-The speech version uses all of `$8000-$EFFF`, and its library the first 5 bytes of `ZERO_PAGE_LIBS`. Its lookup tables are at `$DC00-$EFFF`, and the speech data ends about 280 bytes below them.
+The speech version uses all of `$8000-$EFFF`, and its library the first 5 bytes of `ZERO_PAGE_LIBS`. Its lookup tables are at `$DD00-$EFFF`, and the speech data and the sparks of the level's end, which follow it, end about 215 bytes below them.
 
 ## Tests
 

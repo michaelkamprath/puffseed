@@ -708,18 +708,19 @@ def tab(name, v):
 
 # The tables need whole pages. The normal builds put them on the next page
 # after the graphics. The speech builds have no room for the gap that leaves,
-# so there the tables fill the last 20 pages below $F000 and the speech data
+# so there the tables fill the last 19 pages below $F000 and the speech data
 # comes before them.
 t = [
     HEADER,
     ".memzone USER_APPS",
     "#ifdef SPEECH_ENABLED",
-    '.org $5C00 "USER_APPS"',
+    '.org $5D00 "USER_APPS"',
     "#else",
     ".align",
     "#endif",
 ]
-t.append(tab("tab_vlo", [((y & 3) << 6) + 0x0C for y in range(256)]))
+# the low byte of a line's address on the screen needs no table: it is
+# tab_sl6 of the line + $0C
 t.append(tab("tab_vhi", [(0x43 + (y >> 2)) for y in range(256)]))
 bg = [0x1000 + max(0, y - 16) * 50 if y < 240 else 0x1000 for y in range(256)]
 t.append(tab("tab_blo", [b & 255 for b in bg]))

@@ -264,7 +264,7 @@ def check_levels():
         script += [
             poke("nmotes", needed),
             poke("won", 1),
-            "+36000000 joy 10",  # after the plant has grown
+            "+90000000 joy 10",  # after the sparks and the plant
             "+1000000 joy 00",
             peek("level", 1, 8000000),
             peek("roomno"),
@@ -294,7 +294,7 @@ def check_extra_seed():
             poke("lives", seeds),
             poke("nmotes", motes),
             poke("won", 1),
-            "+36000000 joy 10",  # after the plant has grown
+            "+90000000 joy 10",  # after the sparks and the plant
             "+1000000 joy 00",
             peek("level", 1, 8000000),
             peek("lives"),
@@ -308,13 +308,85 @@ def check_extra_seed():
     return found == [[1, 2], [1, 2], [1, 3], [1, 4]], found
 
 
+def check_sparks():
+    """Before the plant grows, eight sparks turn in a ring around the seed.
+
+    The seed first moves to the middle of the bed, and sinks into the soil
+    at the end. Each spark is 2 x 2 pixels, and nothing of them may stay on
+    the screen.
+    """
+    column, top, rows = 38, 160, 80
+    look = [
+        f"+0 peek {0x430C + top * 64:x} {rows * 64}",
+        f"+0 peek {0x1000 + (top - 16) * 50:x} {rows * 50}",
+    ]
+    script = START + [  # to the bed of the first level, at columns 40 to 47
+        poke("roomno", 2),
+        poke("player_x", 0),
+        poke("player_x", 0x17, offset=1),
+        poke("player_y", 0xC0),
+        poke("player_y", 5, offset=1),
+        poke("player_vx", 16),
+        "+16000000 peek 0 1",
+        poke("nmotes", 18),
+    ]
+    script += place(None, 326, 160, 0) + ["+15000000 peek 0 1"]
+    for _ in range(8):  # while the ring is whole
+        script += ["+2100000 peek 0 1"] + look
+    script += [peek("player_pixel_x", 3)]
+    script += ["+50000000 peek 0 1"] + look
+    script += [peek("player_pixel_x", 3), "+1 quit"]
+    values, _ = run(script)
+    looks = [values[i: i + 2] for i in range(4, 28, 3)] + [values[-3:-1]]
+
+    def lit(screen, background):
+        """Return the pixels that differ from the background, but not the
+        seed's."""
+        return {
+            (x, y)
+            for y in range(rows)
+            for x in range(96)
+            if (
+                screen[y * 64 + column + x // 8]
+                ^ background[y * 50 + column + x // 8]
+            ) >> x % 8 & 1
+            and not (36 <= x < 60 and 186 <= y + top < 208)
+        }
+
+    def whole(pixels):
+        """True for separate squares of 2 x 2 pixels, at most 8."""
+        corners = [
+            (x, y) for x, y in pixels
+            if (x - 1, y) not in pixels and (x, y - 1) not in pixels
+        ]
+        squares = {
+            (x + i, y + j) for x, y in corners for i in (0, 1) for j in (0, 1)
+        }
+        return 5 <= len(corners) <= 8 and squares == pixels
+
+    found = [lit(*pair) for pair in looks]
+    rings = {frozenset(pixels) for pixels in found[:-1] if whole(pixels)}
+    passed = (
+        len(rings) >= 3
+        and not found[-1]
+        and values[-5][:2] == [340 - 256, 1]  # in the middle of the bed
+        and values[-1][2] >= 210  # below the top of the soil
+    )
+    return passed, (
+        [sorted(pixels)[:8] for pixels in found],
+        len(rings),
+        values[-5],
+        values[-1],
+    )
+
+
 def check_mote_hint():
     """After a level, the game says what all 18 motes are good for."""
     def line(motes):
         script = START + [
             poke("nmotes", motes),
             poke("won", 1),
-            f"+34000000 peek {0x430C + (72 - 3) * 64:x} 1024",
+            f"+88000000 peek {0x430C + (72 - 3) * 64:x} 1024",
             peek("font", 512),
         ]
         screen, font = run(script + ["+1 quit"])[0][-2:]
@@ -550,7 +622,7 @@ def check_speech():
     script += [poke("lives", 1), f"+{second * 4} peek 0 1"] + fire
     script += [f"+{second} peek 0 1"] + fire + hover
     for _ in range(5):
-        script += [poke("won", 1), f"+{second * 5} peek 0 1"] + fire + hover
+        script += [poke("won", 1), f"+{second * 12} peek 0 1"] + fire + hover
     script += [f"+{second} speech", peek("keys_held"), "+1 quit"]
     result = subprocess.run(
         sym.EMU,
@@ -580,7 +652,25 @@ def check_speech():
         ("won", "end"),
         ("title", "end"),
     ]
-    good = spoken == expected and not missed
+    # the sparks chime first, each chime whole, then comes "rooted" or
+    # "won" as the plant rises
+    names = [name for name, _ in spoken]
+    before = [
+        names[i - 1]
+        for i, name in enumerate(names)
+        if name in ("rooted", "won")
+    ]
+    after = {
+        names[i + 1]
+        for i, name in enumerate(names[:-1])
+        if name == "mote"
+    }
+    phrases = [phrase for phrase in spoken if phrase[0] != "mote"]
+    good = phrases == expected and not missed
+    good = good and before == ["mote"] * 5
+    good = good and after == {"mote", "rooted", "won"}
+    good = good and names.count("mote") >= 15
+    good = good and ("mote", "cut") not in spoken
     good = good and "lost key bytes 0" in lines[-1]
     good = good and lines[-2].endswith(" 00")
     return good, (spoken, missed, lines[-2:])
@@ -599,7 +689,7 @@ def check_puff():
     script = ["1000 nojoy", f"+{3 * second} peek 0 1"] + puff  # start
     script += [f"+{second} peek 0 1"] + puff + hover  # during a phrase
     script += (puff + hover[:8]) * 2
-    script += puff + [poke("won", 1), f"+{second * 4} speech", "+1 quit"]
+    script += puff + [poke("won", 1), f"+{second * 12} speech", "+1 quit"]
     result = subprocess.run(
         sym.EMU,
         input="\n".join(script) + "\n",
@@ -611,10 +701,12 @@ def check_puff():
     line = next(line for line in lines if "speech:" in line)
     spoken, missed = spoken_phrases(line)
     names = [name for name, _ in spoken]
-    good = names == ["title", "level1", "puff", "puff", "puff", "rooted"]
+    # the sparks chime, then comes "rooted"
+    good = names[:5] == ["title", "level1", "puff", "puff", "puff"]
+    good = good and set(names[5:-1]) == {"mote"} and names[-1] == "rooted"
     good = good and not missed and "lost key bytes 0" in lines[-1]
     endings = [ending for _, ending in spoken]
-    good = good and endings[1:4] == ["end"] * 3 and endings[5] == "end"
+    good = good and endings[1:-1] == ["end"] * (len(endings) - 2)
     return good, (spoken, missed, lines[-1])
 
 
@@ -1285,6 +1377,7 @@ CHECKS = {
     "levels": check_levels,
     "extra_seed": check_extra_seed,
     "mote_hint": check_mote_hint,
+    "sparks": check_sparks,
     "pendulum": check_pendulum,
     "room_data": roomdata.check,
     "art_fresh": check_art_fresh,
