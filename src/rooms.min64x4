@@ -32,6 +32,163 @@
 ; Shafts are always at columns 19..30. Steam in a shaft lets the seed
 ; go back up. Each level has motes 0 to 17.
 ; Side doors are open from y 64 to 179. Columns are 8 pixels wide.
+;
+; ---- How to write a room ----
+; A room is a list of commands, each followed by its numbers, and it
+; ends with C_END. The numbers come in four measures:
+;
+;   column   0 to 49 from the left, 8 pixels each. The side walls
+;            are columns 0 and 49.
+;   columns  a width, counted in columns.
+;   x/2      a place across the room in steps of 2 pixels, 0 to 199:
+;            four steps to a column. Only C_MOTE and C_BEETLE use it.
+;   y        a row of pixels, counted down the screen. The ceiling
+;            is rows 16 to 23, the room 24 to 227, the floor 228 to
+;            239. A height is counted in rows.
+;
+; A place is always the left edge and the top edge of the thing.
+;
+; C_BACK, tile
+;   The backdrop: PANE, BRICK, SKY, PIPE, CLOCK or CHART. It covers
+;   everything, so it comes first.
+;       C_BACK,BRICK
+;
+; C_EDGES, sides
+;   Walls, ceiling and floor. sides is the sum of the open ones:
+;   1 left and 2 right (doors, rows 64 to 179), 4 up and 8 down
+;   (shafts, columns 19 to 30). They have to fit the level's map.
+;       C_EDGES,1+2+4       doors on both sides, a shaft upwards
+;
+; C_BLOCK, pattern, column, y, columns, height
+;   Something solid. It fills the columns "column" to "column +
+;   columns - 1" and the rows "y" to "y + height - 1": columns and
+;   height are sizes, not the far edge. Patterns: 0 planks,
+;   1 bricks, 2 soil, 3 black, 4 white, 6 chain, 7 riveted iron,
+;   9 and 10 a line at the right and at the left edge of a column.
+;       C_BLOCK,0,36,140,13,8   a shelf from column 36 to the wall
+;
+; C_FILL, pattern, column, y, columns, height
+;   The same area, but only a picture: the seed passes through it.
+;       C_FILL,9,17,24,1,16, C_FILL,10,18,24,1,16
+;   a chain from the ceiling to the cog at column 16: patterns 9
+;   and 10 are the right and the left edge of a column, so the two
+;   make one line in the middle of the cog's four columns.
+;
+; C_PIC, picture, column, y
+;   Scenery, also not solid. y is its top row; for one that stands
+;   on something, that is the top of what it stands on, less the
+;   picture's height. Columns by rows: P_FERN 4 by 32, P_CAN 4 by
+;   24, P_LAMP 3 by 32, P_MOON 5 by 40, P_WEB 4 by 32, P_VINE 2 by
+;   32, P_SCOPE 5 by 32, P_LOGO 30 by 40.
+;       C_PIC,P_FERN,30,118     on a shelf whose top is row 150
+;   The flame of a P_LAMP flickers, for the two last lanterns of
+;   a room; more of them stay still.
+;
+; C_THORN, column, y, count
+;   Thorns that stand. count is a number of PAIRS of columns: they
+;   fill the columns "column" to "column + 2 x count - 1". y is the
+;   top of what they stand on, less 16. An odd number of columns
+;   takes two commands that overlap by one column. They hurt in
+;   the rows y + 3 to y + 12, but not in the outer 4 pixels at
+;   each end of the row.
+;       C_THORN,30,212,4        columns 30 to 37, on the floor
+;       C_THORN,36,124,1        on a shelf whose top is row 140
+;
+; C_HANG, column, y, count
+;   Thorns that hang, with the same numbers. y is the first row
+;   below what they hang from: 24 under the ceiling, or y + height
+;   of a block.
+;       C_HANG,14,24,3          columns 14 to 19, under the ceiling
+;
+; C_STEAM, column, top y, base y
+;   A column of steam, four columns wide, that lifts the seed from
+;   the base row up to the top row. Base 227 stands on the floor,
+;   with a vent. In a shaft the column is 23; base 239 comes from
+;   the room below, and top 24 goes on into the room above.
+;       C_STEAM,14,70,227
+;
+; C_DRAFT, way, column, y, columns, height
+;   Air that pushes the seed: way 8 to the left, 16 to the right.
+;   The area is given as for C_BLOCK. It is drawn black, with rows
+;   of arrows that point the way, one row to every 16 rows that
+;   fit into the height, which has to be 16 or more.
+;       C_DRAFT,16,32,90,16,50
+;
+; C_MOTE, id, x/2, y
+;   A mote of light, 16 pixels wide and high. In x/2, NOT a column.
+;   Each level before the last holds the ids 0 to 17, each once.
+;       C_MOTE,0,164,40         its left edge at pixel 328
+;
+; C_BEETLE, left x/2, right x/2, y
+;   It flies to and fro in row y. The two ends are where its left
+;   edge turns round, in x/2; it is 24 pixels wide and 14 high, so
+;   it reaches 24 pixels further right. Keep it out of the shafts.
+;       C_BEETLE,136,180,176    between the pixels 272 and 383
+;
+; C_SPIDER, column, top y, bottom y
+;   The column is that of its thread, which hangs from the ceiling;
+;   the spider is 24 pixels wide, centred on it. The two rows are
+;   where its top edge turns round: it is 16 high, so its legs come
+;   15 rows lower.
+;       C_SPIDER,12,30,150
+;
+; C_DRIP, column, top y, bottom y
+;   A drop, one column wide, that grows at the top row and falls
+;   until its top edge reaches the bottom row: 24 and 220 for the
+;   ceiling and the floor.
+;       C_DRIP,38,24,158        it falls onto a shelf
+;
+; C_COG, column, y
+;   A turning cog, four columns wide and 32 rows high.
+;       C_COG,16,40
+;
+; C_BED, column, y
+;   The flower bed, eight columns wide and 24 rows high: y 204 on
+;   the floor. One to a level.
+;       C_BED,40,204
+;
+; C_MOTH, column, y
+;   A moth, three columns wide; this is where it rests. One to a
+;   room.
+;       C_MOTH,43,40
+;
+; C_ONLY, difficulty
+;   What follows, up to C_END, is only there on that difficulty:
+;   0 easy, 1 normal, 2 hard.
+;
+; Mistakes that are easy to make:
+;   - A count of thorns is in pairs of columns: C_THORN,28,212,10
+;     is 20 columns wide.
+;   - x/2 is four times the column: column 40 is x/2 160.
+;   - columns and height are sizes, not the far edge.
+;   - y is always the top edge, also for what stands on the floor.
+;   - A command that is one number short takes the next command as
+;     its number, and everything after it goes wrong.
+;
+; The limits of one room:
+;   - 16 things that move. A column of steam counts as 3 (as 1 if
+;     it is lower than 82 rows), every mote, beetle, spider, drip,
+;     cog and moth as 1. What is over the limit is left out.
+;   - 51 zones. Each block, row of thorns, column of steam and
+;     draft is one, the bed two, and C_EDGES makes one for a closed
+;     side and two for an open one. Nothing stops a 52nd, and it
+;     would overwrite the first: a wall would no longer be solid.
+;   - 480 bytes of kept background. Motes and cogs are drawn into
+;     the background; what was behind a mote is kept until it is
+;     taken (48 bytes), and what was behind the lower half of a cog
+;     until a moth breaks it (64 bytes). That is 10 motes, or 5
+;     cogs and 3 motes.
+;     Two motes must not share a byte of the screen: keep them 32
+;     pixels apart sideways or 16 lines apart, or each would keep
+;     a piece of the other as its background.
+;   - Every thing that moves and every zone takes time in each
+;     frame, so a full room plays slower.
+;   - Keep blocks out of the columns 0 to 3 and 46 to 49 at the
+;     height of an open door, and out of the mouth of a shaft.
+;
+; "make test" checks these numbers (the room_data check): what
+; reaches out of the room, ends the wrong way round, a command
+; that is a number short, the motes of a level, and the limits.
 ; ------------------------------------------------------------------
 .memzone USER_APPS
 PANE = 0
@@ -101,7 +258,7 @@ room9:      .byte C_BACK,BRICK, C_EDGES,1+2+4                   ; first shaft
             .byte C_END
 room10:     .byte C_BACK,BRICK, C_EDGES,1+2                     ; the drive wheels
             .byte C_STEAM,6,60,227
-            .byte C_COG,16,40, C_FILL,6,17,24,1,16, C_COG,28,120
+            .byte C_COG,16,40, C_FILL,9,17,24,1,16, C_FILL,10,18,24,1,16, C_COG,28,120
             .byte C_BLOCK,7,28,196,4,32
             .byte C_STEAM,38,70,227
             .byte C_THORN,12,212,5, C_THORN,33,212,2
@@ -197,17 +354,20 @@ water1:     .byte C_BACK,SKY, C_EDGES,1+2+8                     ; the overflow
 water2:     .byte C_BACK,PIPE, C_EDGES,1+2                      ; standpipes
             .byte C_STEAM,8,60,227, C_STEAM,24,60,227, C_BLOCK,7,16,24,3,90
             .byte C_BLOCK,7,30,130,3,98, C_SPIDER,39,30,130, C_THORN,36,212,4
+            .byte C_HANG,16,114,1, C_HANG,17,114,1              ; under the hanging pipe
+            .byte C_THORN,30,114,1, C_THORN,31,114,1            ; on the standing one
             .byte C_MOTE,4,104,190, C_MOTE,5,180,50, C_END
 water3:     .byte C_BACK,PIPE, C_EDGES,1+8                      ; the gauge room
             .byte C_STEAM,23,90,239, C_COG,8,150, C_BEETLE,120,176,44
             .byte C_BLOCK,0,36,140,13,8, C_PIC,P_LAMP,14,24, C_THORN,33,212,1
+            .byte C_THORN,36,124,1                              ; on the left end of the shelf
             .byte C_MOTE,6,176,116, C_MOTE,7,176,200, C_END
 water7:     .byte C_BACK,PIPE, C_EDGES,1+4                      ; the drop pipe
             .byte C_STEAM,23,24,227, C_DRIP,12,24,220, C_DRIP,34,24,220
             .byte C_BLOCK,1,40,24,2,80, C_HANG,40,104,1, C_STEAM,44,50,227
             .byte C_THORN,30,212,4, C_MOTE,8,178,50, C_MOTE,9,68,200, C_END
 water6:     .byte C_BACK,PIPE, C_EDGES,1+2+8                    ; the blower
-            .byte C_STEAM,23,80,239, C_DRAFT,16,4,64,14,50, C_COG,34,50
+            .byte C_STEAM,23,80,239, C_DRAFT,16,4,64,14,116, C_COG,34,50
             .byte C_THORN,34,212,5, C_PIC,P_VINE,45,24, C_MOTE,10,150,176
             .byte C_END
 water5:     .byte C_BACK,PIPE, C_EDGES,1+2+4                    ; two spiders
@@ -221,14 +381,18 @@ water4:     .byte C_BACK,PIPE, C_EDGES,2+8                      ; the settling t
 water8:     .byte C_BACK,BRICK, C_EDGES,2+4                     ; the pump
             .byte C_STEAM,23,24,227, C_COG,34,40, C_BLOCK,7,6,150,6,78
             .byte C_STEAM,44,90,227, C_THORN,29,212,3, C_MOTE,15,38,120
+            .byte C_THORN,6,134,3, C_COG,7,52                   ; the left mote is between them
             .byte C_MOTE,16,150,150, C_END
 water9:     .byte C_BACK,BRICK, C_EDGES,1+2                     ; the filters
             .byte C_STEAM,6,60,227, C_BLOCK,7,12,24,3,100, C_STEAM,17,50,227
             .byte C_BLOCK,7,24,120,3,108, C_STEAM,30,60,227
             .byte C_BLOCK,7,36,24,3,100, C_THORN,40,212,3, C_MOTE,17,112,196
+            .byte C_HANG,12,124,1, C_HANG,13,124,1              ; under the first wall
+            .byte C_THORN,24,104,1, C_THORN,25,104,1            ; on the standing one
+            .byte C_HANG,36,124,1, C_HANG,37,124,1              ; under the last wall
             .byte C_END
 water10:    .byte C_BACK,BRICK, C_EDGES,1+2+4                   ; the intake
-            .byte C_STEAM,23,24,227, C_SPIDER,14,30,150, C_DRAFT,8,32,64,13,60
+            .byte C_STEAM,23,24,227, C_SPIDER,14,30,150, C_DRAFT,8,32,64,13,116
             .byte C_THORN,4,212,5, C_THORN,34,212,3, C_PIC,P_LAMP,42,24, C_END
 water11:    .byte C_BACK,BRICK, C_EDGES,1                       ; the reed bed
             .byte C_STEAM,8,70,227, C_BLOCK,1,18,24,2,110, C_HANG,18,134,1
@@ -242,22 +406,22 @@ tower9:     .byte C_BACK,BRICK, C_EDGES,1                       ; the winding ro
             .byte C_MOTE,0,164,50, C_MOTE,1,54,196, C_END
 tower8:     .byte C_BACK,BRICK, C_EDGES,2+4                     ; the counterweight
             .byte C_STEAM,23,24,227, C_SPIDER,36,30,125, C_BLOCK,0,1,130,12,8
-            .byte C_THORN,12,212,3, C_THORN,31,212,2, C_MOTE,2,20,196
+            .byte C_THORN,12,212,3, C_THORN,31,212,2, C_THORN,11,114,1, C_MOTE,2,20,196
             .byte C_MOTE,3,24,100, C_END
 tower4:     .byte C_BACK,CLOCK, C_EDGES,2+8                     ; the escapement
             .byte C_STEAM,23,60,239, C_COG,8,26, C_COG,8,152
-            .byte C_DRAFT,8,32,64,15,50, C_COG,36,170, C_MOTE,4,14,100, C_END
+            .byte C_DRAFT,8,32,64,15,116, C_COG,36,170, C_MOTE,4,14,100, C_END
 tower5:     .byte C_BACK,CLOCK, C_EDGES,1+4                     ; the pendulum
             .byte C_STEAM,5,50,227, C_BLOCK,1,12,120,2,108, C_THORN,12,104,1
-            .byte C_STEAM,23,24,227, C_SPIDER,34,30,136, C_STEAM,44,70,227
-            .byte C_THORN,29,212,2, C_MOTE,5,180,70, C_MOTE,6,152,196, C_END
+            .byte C_STEAM,23,24,227, C_SPIDER,34,30,136, C_STEAM,44,24,227
+            .byte C_THORN,29,212,2, C_HANG,44,24,2, C_MOTE,5,180,76, C_MOTE,6,152,196, C_END
 tower1:     .byte C_BACK,SKY, C_EDGES,1+2+8                     ; the parapet
             .byte C_STEAM,23,50,239, C_BEETLE,20,60,80, C_BEETLE,120,180,150
             .byte C_THORN,10,212,3, C_THORN,33,212,5, C_MOTE,7,164,50
             .byte C_MOTE,8,30,196, C_END
 tower0:     .byte C_BACK,SKY, C_EDGES,2                         ; the weather vane
             .byte C_PIC,P_MOON,36,30, C_STEAM,14,60,227, C_COG,26,110
-            .byte C_BLOCK,7,1,120,8,8, C_DRIP,20,24,220, C_MOTE,9,24,60
+            .byte C_BLOCK,7,1,120,8,8, C_DRIP,20,24,220, C_THORN,7,104,1, C_MOTE,9,24,60
             .byte C_MOTE,10,30,196, C_END
 tower2:     .byte C_BACK,SKY, C_EDGES,1+8                       ; the bell
             .byte C_STEAM,23,90,239, C_SPIDER,12,30,150, C_COG,33,44
@@ -269,7 +433,7 @@ tower6:     .byte C_BACK,CLOCK, C_EDGES,2+4                     ; the gear train
             .byte C_MOTE,13,24,120, C_END
 tower7:     .byte C_BACK,CLOCK, C_EDGES,1+4+8                   ; the dial
             .byte C_STEAM,23,24,239, C_SPIDER,12,40,170, C_BLOCK,0,37,130,12,8
-            .byte C_PIC,P_CAN,44,106, C_BEETLE,130,176,44, C_MOTE,14,160,80
+            .byte C_PIC,P_CAN,44,106, C_BEETLE,130,176,44, C_THORN,37,114,1, C_MOTE,14,160,80
             .byte C_MOTE,15,180,204, C_END
 tower11:    .byte C_BACK,BRICK, C_EDGES,1+4                     ; the works
             .byte C_STEAM,23,24,227, C_DRIP,12,24,220, C_COG,34,40
@@ -287,31 +451,36 @@ tower3:     .byte C_BACK,SKY, C_EDGES,8                         ; the lantern ro
 obs11:      .byte C_BACK,BRICK, C_EDGES,1                       ; the archive
             .byte C_STEAM,10,80,227, C_BLOCK,7,20,150,3,78, C_STEAM,30,60,227
             .byte C_THORN,36,212,4, C_BEETLE,138,176,130, C_PIC,P_WEB,1,24
+            .byte C_THORN,20,134,1, C_THORN,21,134,1            ; on top of the wall
+            .byte C_HANG,28,24,10, C_HANG,47,24,1               ; under the ceiling, on the right
             .byte C_MOTE,0,172,48, C_MOTE,1,96,196, C_END
 obs10:      .byte C_BACK,BRICK, C_EDGES,1+2+4                   ; the first moth
             .byte C_STEAM,23,24,227, C_MOTH,8,40, C_PIC,P_LAMP,10,24, C_COG,36,40
             .byte C_THORN,6,212,4, C_THORN,34,212,4, C_MOTE,2,40,150, C_END
 obs9:       .byte C_BACK,BRICK, C_EDGES,2+4                     ; the drive room
             .byte C_STEAM,23,24,227, C_COG,36,40, C_SPIDER,14,30,90
-            .byte C_BLOCK,0,1,156,10,8, C_THORN,32,212,2, C_MOTE,3,24,132
+            .byte C_BLOCK,0,1,156,10,8, C_THORN,32,212,2, C_THORN,9,140,1, C_MOTE,3,24,132
             .byte C_MOTE,4,20,196, C_END
 obs5:       .byte C_BACK,CHART, C_EDGES,1+8                     ; the map room
-            .byte C_STEAM,23,80,239, C_BEETLE,120,176,60, C_BLOCK,0,36,140,13,8
-            .byte C_THORN,32,212,2, C_PIC,P_VINE,6,24, C_MOTE,5,176,116
+            .byte C_STEAM,23,80,239, C_BEETLE,120,176,55, C_BLOCK,0,36,140,13,8
+            .byte C_THORN,32,212,2, C_PIC,P_VINE,6,24, C_THORN,36,124,1
+            .byte C_BEETLE,10,60,200, C_MOTE,5,176,116
             .byte C_MOTE,6,174,200, C_END
 obs4:       .byte C_BACK,CHART, C_EDGES,2+8                     ; the eyepiece
             .byte C_STEAM,23,60,239, C_STEAM,6,70,227, C_MOTH,40,40
             .byte C_DRIP,15,24,220, C_THORN,34,212,5, C_MOTE,7,30,60, C_END
 obs8:       .byte C_BACK,BRICK, C_EDGES,4                       ; the lens store
             .byte C_STEAM,23,24,227, C_SPIDER,8,30,130, C_BLOCK,1,35,120,2,108
-            .byte C_THORN,35,104,1, C_STEAM,42,60,227, C_MOTE,8,180,196
+            .byte C_THORN,35,104,1, C_STEAM,42,60,227, C_HANG,38,24,5, C_HANG,47,24,1
+            .byte C_MOTE,8,180,196
             .byte C_MOTE,9,20,196, C_END
 obs6:       .byte C_BACK,CHART, C_EDGES,2+8                     ; the orrery
             .byte C_STEAM,23,50,239, C_COG,8,120, C_COG,38,150, C_STEAM,2,60,227
-            .byte C_MOTE,10,40,56, C_MOTE,11,14,190, C_END
+            .byte C_HANG,1,24,3, C_MOTE,10,40,56, C_MOTE,11,14,190, C_END
 obs7:       .byte C_BACK,CHART, C_EDGES,1+4                     ; the moth's lamp
             .byte C_STEAM,23,24,227, C_SPIDER,12,30,120, C_MOTH,43,40
             .byte C_PIC,P_LAMP,45,24, C_BLOCK,0,37,140,12,8, C_THORN,31,212,2
+            .byte C_THORN,37,124,1, C_HANG,1,24,2
             .byte C_MOTE,12,178,110, C_MOTE,13,176,200, C_END
 obs3:       .byte C_BACK,SKY, C_EDGES,1+8                       ; the balcony
             .byte C_STEAM,23,50,239, C_BEETLE,120,176,60, C_BEETLE,120,176,170

@@ -1,6 +1,6 @@
 # Headless Minimal 64x4 and 64x4 Redux test emulator
 
-Runs Minimal 64x4 programs from a script and saves screenshots. It executes slu4's own microcode tables one clock at a time, so cycle counts are exact and no instruction is re-implemented by hand. Nothing here depends on a game: copy the folder into any project. It needs a C compiler, Python 3 and `curl`. The first `make` downloads the microcode tables from [slu4's repository](https://github.com/slu4coder/Minimal-64x4-Home-Computer/tree/main), Revision 1.1 for the original and Revision 1.4 for the Redux. It uses the latest version; run `make update` to fetch it again later, or `make update UCODE_REF=<commit>` for a specific one.
+Runs Minimal 64x4 programs from a script and saves screenshots. It executes slu4's own microcode tables one clock at a time, so cycle counts are exact and no instruction is re-implemented by hand. Nothing here depends on a game: copy the folder into any project. It needs a C compiler, Python 3 and `curl`, and `make` says so if one is missing. The first `make` downloads the microcode tables from [slu4's repository](https://github.com/slu4coder/Minimal-64x4-Home-Computer/tree/main), Revision 1.1 for the original and Revision 1.4 for the Redux. It uses the latest version; run `make update` to fetch it again later, or `make update UCODE_REF=<commit>` for a specific one.
 
     make                  # offline: make UCODE="/path/to/Revision 1.1" UCODE_REDUX="/path/to/Revision 1.4 Redux"
     ./emu ucode.bin test.txt program.hex -stopos          # Minimal 64x4

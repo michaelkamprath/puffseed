@@ -139,38 +139,38 @@ s_root: .byte 3, 22
   .byte $80,$f0,$ff,$ff,$07,$7f
   .byte $60,$f0,$3a,$ff,$3b,$7f
 s_steam0: .byte 2, 10
-  .byte $40,$40,$00,$00
-  .byte $e0,$e0,$00,$00
-  .byte $a0,$a0,$01,$01
-  .byte $00,$00,$03,$03
-  .byte $00,$00,$06,$06
-  .byte $40,$40,$0c,$0c
-  .byte $40,$40,$0c,$0c
-  .byte $80,$80,$04,$04
-  .byte $80,$80,$03,$03
-  .byte $00,$00,$03,$03
+  .byte $40,$f0,$00,$01
+  .byte $e0,$f0,$00,$03
+  .byte $a0,$f0,$01,$07
+  .byte $00,$f0,$03,$0f
+  .byte $00,$e0,$06,$1f
+  .byte $40,$e0,$0c,$1f
+  .byte $40,$e0,$0c,$1f
+  .byte $80,$e0,$04,$1f
+  .byte $80,$c0,$03,$0f
+  .byte $00,$c0,$03,$07
 s_steam1: .byte 2, 10
-  .byte $10,$10,$00,$00
-  .byte $30,$30,$08,$08
-  .byte $60,$60,$0c,$0c
-  .byte $c0,$c0,$06,$06
-  .byte $80,$80,$07,$07
-  .byte $00,$00,$0f,$0f
-  .byte $00,$00,$1b,$1b
-  .byte $20,$20,$11,$11
-  .byte $e0,$e0,$00,$00
-  .byte $c0,$c0,$00,$00
+  .byte $10,$78,$00,$1c
+  .byte $30,$f8,$08,$1e
+  .byte $60,$f8,$0c,$1f
+  .byte $c0,$f0,$06,$1f
+  .byte $80,$e0,$07,$1f
+  .byte $00,$c0,$0f,$3f
+  .byte $00,$f0,$1b,$3f
+  .byte $20,$f0,$11,$3f
+  .byte $e0,$f0,$00,$3b
+  .byte $c0,$f0,$00,$01
 s_steam2: .byte 2, 10
-  .byte $00,$00,$04,$04
-  .byte $08,$08,$0e,$0e
-  .byte $18,$18,$1b,$1b
-  .byte $b0,$b0,$11,$11
-  .byte $e0,$e0,$01,$01
-  .byte $c0,$c0,$03,$03
-  .byte $c0,$c0,$06,$06
-  .byte $40,$40,$2c,$2c
-  .byte $30,$30,$38,$38
-  .byte $30,$30,$10,$10
+  .byte $00,$1c,$04,$1f
+  .byte $08,$bc,$0e,$3f
+  .byte $18,$fc,$1b,$3f
+  .byte $b0,$fc,$11,$3f
+  .byte $e0,$f8,$01,$3f
+  .byte $c0,$f0,$03,$0f
+  .byte $c0,$e0,$06,$7f
+  .byte $40,$f8,$2c,$7f
+  .byte $30,$f8,$38,$7e
+  .byte $30,$78,$10,$7c
 s_beetr0: .byte 3, 14
   .byte $00,$00,$00,$00,$00,$00
   .byte $00,$3c,$00,$00,$00,$00
@@ -261,40 +261,55 @@ s_moth1: .byte 3, 14
   .byte $40,$e0,$3c,$ff,$02,$07
   .byte $80,$e0,$db,$ff,$01,$07
   .byte $00,$c0,$00,$ff,$00,$03
+p_moth_folded: .byte 4, 14
+  .byte $00,$00,$18,$7e,$18,$7e,$00,$00
+  .byte $00,$00,$24,$fe,$24,$7f,$00,$00
+  .byte $00,$00,$44,$fe,$22,$7f,$00,$00
+  .byte $00,$00,$c0,$fe,$03,$7f,$00,$00
+  .byte $00,$00,$f0,$fe,$0f,$7f,$00,$00
+  .byte $00,$00,$dc,$ff,$3b,$ff,$00,$00
+  .byte $00,$00,$ee,$ff,$77,$ff,$00,$00
+  .byte $00,$80,$d6,$ff,$6b,$ff,$00,$01
+  .byte $00,$80,$eb,$ff,$d7,$ff,$00,$01
+  .byte $00,$80,$d5,$ff,$ab,$ff,$00,$01
+  .byte $00,$80,$eb,$ff,$d7,$ff,$00,$01
+  .byte $00,$80,$77,$ff,$ee,$ff,$00,$01
+  .byte $00,$80,$3e,$ff,$7c,$ff,$00,$01
+  .byte $00,$00,$1c,$7f,$38,$fe,$00,$00
 s_spid0: .byte 3, 16
-  .byte $00,$00,$18,$3c,$00,$00
-  .byte $00,$00,$18,$3c,$00,$00
-  .byte $00,$78,$18,$3c,$00,$1c
-  .byte $30,$7c,$18,$7e,$08,$3e
-  .byte $38,$fe,$3c,$ff,$14,$ff
-  .byte $4c,$ff,$ff,$ff,$62,$ff
-  .byte $b2,$ff,$ff,$ff,$db,$ff
-  .byte $e8,$ff,$ff,$ff,$37,$ff
-  .byte $84,$ff,$ff,$ff,$61,$ff
-  .byte $f2,$ff,$99,$ff,$cf,$ff
-  .byte $d8,$ff,$99,$ff,$17,$ff
-  .byte $2c,$ff,$ff,$ff,$6c,$ff
-  .byte $12,$ff,$ff,$ff,$d8,$ff
-  .byte $08,$bf,$3c,$ff,$30,$fd
-  .byte $04,$1f,$00,$7e,$60,$f8
-  .byte $02,$0f,$00,$00,$c0,$f0
+  .byte $00,$0e,$18,$ff,$00,$70
+  .byte $04,$df,$7e,$ff,$20,$fb
+  .byte $8e,$ff,$81,$ff,$71,$ff
+  .byte $49,$ff,$7e,$ff,$92,$ff
+  .byte $50,$ff,$3c,$ff,$0a,$ff
+  .byte $62,$ff,$18,$ff,$46,$ff
+  .byte $6f,$ff,$3c,$ff,$f6,$ff
+  .byte $59,$ff,$7e,$ff,$9a,$ff
+  .byte $e0,$ff,$81,$ff,$07,$ff
+  .byte $fc,$ff,$7e,$ff,$3f,$ff
+  .byte $e2,$ff,$bd,$ff,$47,$ff
+  .byte $e1,$ff,$7e,$ff,$87,$ff
+  .byte $18,$ff,$5a,$ff,$18,$ff
+  .byte $04,$3f,$7e,$ff,$20,$fc
+  .byte $02,$0f,$3c,$ff,$40,$f0
+  .byte $01,$07,$24,$7e,$80,$e0
 s_spid1: .byte 3, 16
-  .byte $00,$00,$18,$3c,$00,$00
-  .byte $00,$78,$18,$3c,$00,$1c
-  .byte $30,$7c,$18,$3c,$08,$3e
-  .byte $38,$fe,$18,$7e,$14,$ff
-  .byte $4c,$ff,$3c,$ff,$66,$ff
-  .byte $c2,$ff,$ff,$ff,$c2,$ff
-  .byte $80,$ff,$ff,$ff,$01,$ff
-  .byte $f0,$fc,$ff,$ff,$1d,$7f
-  .byte $f8,$fe,$ff,$ff,$3f,$ff
-  .byte $9c,$ff,$99,$ff,$71,$ff
-  .byte $8e,$ff,$99,$ff,$e3,$ff
-  .byte $42,$ff,$ff,$ff,$c6,$ff
-  .byte $20,$ff,$ff,$ff,$0c,$ff
-  .byte $10,$fc,$3c,$ff,$18,$7f
-  .byte $08,$3e,$00,$7e,$30,$fc
-  .byte $04,$1e,$00,$00,$60,$f8
+  .byte $06,$1f,$18,$ff,$60,$f8
+  .byte $0a,$df,$7e,$ff,$50,$fb
+  .byte $8b,$ff,$81,$ff,$d1,$ff
+  .byte $50,$ff,$7e,$ff,$0a,$ff
+  .byte $70,$f8,$3c,$ff,$0e,$1f
+  .byte $60,$ff,$18,$ff,$06,$ff
+  .byte $62,$ff,$3c,$ff,$46,$ff
+  .byte $4e,$ff,$7e,$ff,$72,$ff
+  .byte $bf,$ff,$81,$ff,$fd,$ff
+  .byte $f2,$ff,$7e,$ff,$4f,$ff
+  .byte $83,$ff,$bd,$ff,$c1,$ff
+  .byte $c0,$ff,$7e,$ff,$03,$ff
+  .byte $30,$fc,$5a,$ff,$0c,$3f
+  .byte $08,$7f,$7e,$ff,$10,$fe
+  .byte $06,$1f,$3c,$ff,$60,$f8
+  .byte $03,$0f,$24,$7e,$c0,$f0
 s_drip0: .byte 1, 10
   .byte $10,$38
   .byte $10,$38
@@ -363,151 +378,151 @@ s_mote1: .byte 2, 16
   .byte $20,$70,$04,$0e
   .byte $00,$70,$00,$0e
 s_cog0: .byte 4, 32
-  .byte $00,$00,$00,$80,$03,$7f,$00,$00
-  .byte $00,$80,$00,$87,$3f,$7f,$00,$00
-  .byte $00,$c0,$03,$8f,$1a,$7f,$00,$00
-  .byte $80,$f0,$07,$ff,$15,$3f,$00,$00
-  .byte $e0,$f0,$e2,$ff,$1a,$7f,$00,$1e
-  .byte $60,$f0,$fd,$ff,$35,$ff,$0c,$1f
-  .byte $c0,$f0,$aa,$ff,$7a,$ff,$0e,$3f
-  .byte $80,$e0,$55,$ff,$d5,$ff,$1d,$7f
-  .byte $80,$e0,$ea,$ff,$af,$ff,$3a,$7f
-  .byte $c0,$f7,$1d,$ff,$58,$ff,$35,$7f
-  .byte $e2,$ff,$0e,$ff,$b0,$ff,$1a,$7f
-  .byte $76,$ff,$07,$ff,$60,$ff,$05,$3f
-  .byte $aa,$ff,$02,$ff,$c0,$ff,$06,$1f
-  .byte $56,$ff,$01,$ff,$80,$ff,$0d,$1f
-  .byte $ab,$ff,$c1,$ff,$83,$ff,$0e,$1f
+  .byte $00,$00,$00,$fe,$03,$7f,$00,$00
+  .byte $00,$80,$00,$ff,$3f,$ff,$00,$01
+  .byte $00,$c0,$03,$ff,$1a,$ff,$00,$03
+  .byte $80,$f0,$07,$ff,$15,$ff,$00,$0f
+  .byte $e0,$f8,$e2,$ff,$1a,$ff,$00,$1f
+  .byte $60,$f8,$fd,$ff,$35,$ff,$0c,$1f
+  .byte $c0,$fc,$aa,$ff,$7a,$ff,$0e,$3f
+  .byte $80,$fe,$55,$ff,$d5,$ff,$1d,$7f
+  .byte $80,$fe,$ea,$ff,$af,$ff,$3a,$7f
+  .byte $c0,$ff,$1d,$ff,$58,$ff,$35,$ff
+  .byte $e2,$ff,$0e,$ff,$b0,$ff,$1a,$ff
+  .byte $76,$ff,$07,$ff,$60,$ff,$05,$ff
+  .byte $aa,$ff,$02,$ff,$c0,$ff,$06,$ff
+  .byte $56,$ff,$01,$ff,$80,$ff,$0d,$ff
+  .byte $ab,$ff,$c1,$ff,$83,$ff,$0e,$ff
   .byte $57,$ff,$c1,$ff,$83,$ff,$0d,$ff
   .byte $b0,$ff,$c1,$ff,$83,$ff,$ea,$ff
-  .byte $70,$f8,$c1,$ff,$83,$ff,$d5,$ff
-  .byte $b0,$f8,$01,$ff,$80,$ff,$6a,$ff
-  .byte $60,$f8,$03,$ff,$40,$ff,$55,$ff
-  .byte $a0,$fc,$06,$ff,$e0,$ff,$6e,$ff
-  .byte $58,$fe,$0d,$ff,$70,$ff,$47,$ff
-  .byte $ac,$fe,$1a,$ff,$b8,$ff,$03,$ef
-  .byte $5c,$fe,$f5,$ff,$57,$ff,$01,$07
-  .byte $b8,$fe,$ab,$ff,$aa,$ff,$01,$07
-  .byte $70,$fc,$5e,$ff,$55,$ff,$03,$0f
-  .byte $30,$f8,$ac,$ff,$bf,$ff,$06,$0f
-  .byte $00,$78,$58,$fe,$47,$ff,$07,$0f
-  .byte $00,$00,$a8,$fc,$e0,$ff,$01,$0f
-  .byte $00,$00,$58,$fe,$c0,$f1,$00,$03
-  .byte $00,$00,$fc,$fe,$00,$e1,$00,$01
-  .byte $00,$00,$c0,$fe,$00,$01,$00,$00
+  .byte $70,$ff,$c1,$ff,$83,$ff,$d5,$ff
+  .byte $b0,$ff,$01,$ff,$80,$ff,$6a,$ff
+  .byte $60,$ff,$03,$ff,$40,$ff,$55,$ff
+  .byte $a0,$ff,$06,$ff,$e0,$ff,$6e,$ff
+  .byte $58,$ff,$0d,$ff,$70,$ff,$47,$ff
+  .byte $ac,$ff,$1a,$ff,$b8,$ff,$03,$ff
+  .byte $5c,$fe,$f5,$ff,$57,$ff,$01,$7f
+  .byte $b8,$fe,$ab,$ff,$aa,$ff,$01,$7f
+  .byte $70,$fc,$5e,$ff,$55,$ff,$03,$3f
+  .byte $30,$f8,$ac,$ff,$bf,$ff,$06,$1f
+  .byte $00,$f8,$58,$ff,$47,$ff,$07,$1f
+  .byte $00,$f0,$a8,$ff,$e0,$ff,$01,$0f
+  .byte $00,$c0,$58,$ff,$c0,$ff,$00,$03
+  .byte $00,$80,$fc,$ff,$00,$ff,$00,$01
+  .byte $00,$00,$c0,$fe,$00,$7f,$00,$00
 s_cog1: .byte 4, 32
-  .byte $00,$00,$00,$7e,$00,$78,$00,$00
-  .byte $00,$80,$3c,$7f,$30,$f8,$00,$01
-  .byte $00,$80,$2f,$7f,$f0,$fc,$00,$03
-  .byte $00,$80,$16,$ff,$d8,$ff,$01,$03
-  .byte $00,$00,$ea,$ff,$af,$ff,$01,$03
-  .byte $00,$00,$d4,$ff,$d7,$ff,$00,$03
-  .byte $00,$bc,$ae,$ff,$2a,$ff,$00,$01
-  .byte $18,$fe,$57,$ff,$d5,$ff,$00,$73
+  .byte $00,$00,$00,$fe,$00,$7f,$00,$00
+  .byte $00,$80,$3c,$ff,$30,$ff,$00,$01
+  .byte $00,$c0,$2f,$ff,$f0,$ff,$00,$03
+  .byte $00,$f0,$16,$ff,$d8,$ff,$01,$0f
+  .byte $00,$f8,$ea,$ff,$af,$ff,$01,$1f
+  .byte $00,$f8,$d4,$ff,$d7,$ff,$00,$1f
+  .byte $00,$fc,$ae,$ff,$2a,$ff,$00,$3f
+  .byte $18,$fe,$57,$ff,$d5,$ff,$00,$7f
   .byte $ac,$fe,$eb,$ff,$af,$ff,$21,$7f
   .byte $dc,$ff,$1d,$ff,$58,$ff,$3b,$ff
   .byte $ae,$ff,$0e,$ff,$b0,$ff,$6a,$ff
   .byte $56,$ff,$07,$ff,$60,$ff,$75,$ff
   .byte $b8,$ff,$02,$ff,$c0,$ff,$6a,$ff
-  .byte $70,$fc,$01,$ff,$80,$ff,$55,$ff
-  .byte $b0,$f8,$c1,$ff,$83,$ff,$0a,$ff
-  .byte $70,$f8,$c1,$ff,$83,$ff,$0d,$1f
-  .byte $b0,$f8,$c1,$ff,$83,$ff,$0e,$1f
-  .byte $50,$ff,$c1,$ff,$83,$ff,$0d,$1f
-  .byte $aa,$ff,$01,$ff,$80,$ff,$0e,$3f
+  .byte $70,$ff,$01,$ff,$80,$ff,$55,$ff
+  .byte $b0,$ff,$c1,$ff,$83,$ff,$0a,$ff
+  .byte $70,$ff,$c1,$ff,$83,$ff,$0d,$ff
+  .byte $b0,$ff,$c1,$ff,$83,$ff,$0e,$ff
+  .byte $50,$ff,$c1,$ff,$83,$ff,$0d,$ff
+  .byte $aa,$ff,$01,$ff,$80,$ff,$0e,$ff
   .byte $56,$ff,$03,$ff,$40,$ff,$1d,$ff
   .byte $ae,$ff,$06,$ff,$e0,$ff,$6a,$ff
   .byte $56,$ff,$0d,$ff,$70,$ff,$75,$ff
   .byte $dc,$ff,$1a,$ff,$b8,$ff,$3b,$ff
   .byte $84,$fe,$f5,$ff,$d7,$ff,$35,$7f
-  .byte $00,$ce,$ab,$ff,$ea,$ff,$18,$7f
-  .byte $00,$80,$54,$ff,$75,$ff,$00,$3d
-  .byte $00,$c0,$eb,$ff,$2b,$ff,$00,$00
-  .byte $80,$c0,$f5,$ff,$57,$ff,$00,$00
-  .byte $80,$c0,$1b,$ff,$68,$ff,$00,$01
-  .byte $00,$c0,$0f,$3f,$f4,$fe,$00,$01
-  .byte $00,$80,$0c,$1f,$3c,$fe,$00,$01
-  .byte $00,$00,$00,$1e,$00,$7e,$00,$00
+  .byte $00,$fe,$ab,$ff,$ea,$ff,$18,$7f
+  .byte $00,$fc,$54,$ff,$75,$ff,$00,$3f
+  .byte $00,$f8,$eb,$ff,$2b,$ff,$00,$1f
+  .byte $80,$f8,$f5,$ff,$57,$ff,$00,$1f
+  .byte $80,$f0,$1b,$ff,$68,$ff,$00,$0f
+  .byte $00,$c0,$0f,$ff,$f4,$ff,$00,$03
+  .byte $00,$80,$0c,$ff,$3c,$ff,$00,$01
+  .byte $00,$00,$00,$fe,$00,$7f,$00,$00
 s_cog2: .byte 4, 32
-  .byte $00,$00,$c0,$f8,$03,$07,$00,$00
-  .byte $00,$00,$f0,$f8,$03,$07,$00,$00
-  .byte $00,$00,$b0,$f8,$02,$c7,$00,$03
-  .byte $00,$f0,$40,$f8,$83,$cf,$01,$0f
+  .byte $00,$00,$c0,$fe,$03,$7f,$00,$00
+  .byte $00,$80,$f0,$ff,$03,$ff,$00,$01
+  .byte $00,$c0,$b0,$ff,$02,$ff,$00,$03
+  .byte $00,$f0,$40,$ff,$83,$ff,$01,$0f
   .byte $60,$f8,$a0,$ff,$86,$ff,$07,$1f
   .byte $f0,$f8,$5c,$ff,$7f,$ff,$0f,$1f
-  .byte $b0,$fc,$af,$ff,$ba,$ff,$0e,$1f
-  .byte $58,$fc,$57,$ff,$55,$ff,$05,$1f
-  .byte $a8,$fc,$ea,$ff,$af,$ff,$02,$0f
-  .byte $60,$fc,$1d,$ff,$58,$ff,$03,$0f
-  .byte $a0,$f0,$0e,$ff,$b0,$ff,$06,$0f
-  .byte $60,$f0,$07,$ff,$60,$ff,$07,$ff
-  .byte $a0,$f8,$02,$ff,$c0,$ff,$66,$ff
+  .byte $b0,$fc,$af,$ff,$ba,$ff,$0e,$3f
+  .byte $58,$fe,$57,$ff,$55,$ff,$05,$7f
+  .byte $a8,$fe,$ea,$ff,$af,$ff,$02,$7f
+  .byte $60,$ff,$1d,$ff,$58,$ff,$03,$ff
+  .byte $a0,$ff,$0e,$ff,$b0,$ff,$06,$ff
+  .byte $60,$ff,$07,$ff,$60,$ff,$07,$ff
+  .byte $a0,$ff,$02,$ff,$c0,$ff,$66,$ff
   .byte $70,$ff,$01,$ff,$80,$ff,$55,$ff
   .byte $bf,$ff,$c1,$ff,$83,$ff,$ea,$ff
   .byte $57,$ff,$c1,$ff,$83,$ff,$d5,$ff
   .byte $ab,$ff,$c1,$ff,$83,$ff,$ea,$ff
   .byte $57,$ff,$c1,$ff,$83,$ff,$fd,$ff
   .byte $aa,$ff,$01,$ff,$80,$ff,$0e,$ff
-  .byte $66,$ff,$03,$ff,$40,$ff,$05,$1f
-  .byte $e0,$ff,$06,$ff,$e0,$ff,$06,$0f
-  .byte $60,$f0,$0d,$ff,$70,$ff,$05,$0f
-  .byte $c0,$f0,$1a,$ff,$b8,$ff,$06,$3f
-  .byte $40,$f0,$f5,$ff,$57,$ff,$15,$3f
-  .byte $a0,$f8,$aa,$ff,$ea,$ff,$1a,$3f
-  .byte $70,$f8,$5d,$ff,$f5,$ff,$0d,$3f
+  .byte $66,$ff,$03,$ff,$40,$ff,$05,$ff
+  .byte $e0,$ff,$06,$ff,$e0,$ff,$06,$ff
+  .byte $60,$ff,$0d,$ff,$70,$ff,$05,$ff
+  .byte $c0,$ff,$1a,$ff,$b8,$ff,$06,$ff
+  .byte $40,$fe,$f5,$ff,$57,$ff,$15,$7f
+  .byte $a0,$fe,$aa,$ff,$ea,$ff,$1a,$7f
+  .byte $70,$fc,$5d,$ff,$f5,$ff,$0d,$3f
   .byte $f0,$f8,$fe,$ff,$3a,$ff,$0f,$1f
   .byte $e0,$f8,$61,$ff,$05,$ff,$06,$1f
-  .byte $80,$f0,$c1,$f3,$02,$1f,$00,$0f
-  .byte $00,$c0,$40,$e3,$0d,$1f,$00,$00
-  .byte $00,$00,$c0,$e0,$0f,$1f,$00,$00
-  .byte $00,$00,$c0,$e0,$03,$1f,$00,$00
+  .byte $80,$f0,$c1,$ff,$02,$ff,$00,$0f
+  .byte $00,$c0,$40,$ff,$0d,$ff,$00,$03
+  .byte $00,$80,$c0,$ff,$0f,$ff,$00,$01
+  .byte $00,$00,$c0,$fe,$03,$7f,$00,$00
 p_vent: .byte 4, 12
-  .byte $f0,$f8,$ff,$ff,$ff,$ff,$0f,$1f
-  .byte $70,$f8,$00,$ff,$00,$ff,$0e,$1f
-  .byte $f0,$f8,$ff,$ff,$ff,$ff,$0f,$1f
-  .byte $f0,$f8,$ff,$ff,$ff,$ff,$0f,$1f
-  .byte $00,$f8,$ab,$ff,$aa,$ff,$00,$1f
-  .byte $00,$80,$55,$ff,$d5,$ff,$00,$01
-  .byte $00,$80,$ab,$ff,$aa,$ff,$00,$01
-  .byte $00,$80,$55,$ff,$d5,$ff,$00,$01
-  .byte $00,$80,$ab,$ff,$aa,$ff,$00,$01
-  .byte $00,$80,$55,$ff,$d5,$ff,$00,$01
-  .byte $00,$80,$ab,$ff,$aa,$ff,$00,$01
-  .byte $00,$80,$ff,$ff,$ff,$ff,$00,$01
+  .byte $00,$f8,$ff,$ff,$ff,$ff,$00,$1f
+  .byte $f0,$fe,$ff,$ff,$ff,$ff,$0f,$7f
+  .byte $3c,$ff,$00,$ff,$00,$ff,$3c,$ff
+  .byte $5e,$ff,$55,$ff,$55,$ff,$75,$ff
+  .byte $3c,$ff,$00,$ff,$00,$ff,$3c,$ff
+  .byte $f0,$fe,$ff,$ff,$ff,$ff,$0f,$7f
+  .byte $00,$f8,$ff,$ff,$ff,$ff,$00,$1f
+  .byte $90,$f8,$00,$ff,$00,$ff,$0d,$1f
+  .byte $90,$f8,$00,$ff,$a0,$ff,$0a,$1f
+  .byte $90,$f8,$00,$ff,$50,$ff,$0d,$1f
+  .byte $90,$f8,$00,$ff,$a0,$ff,$0a,$1f
+  .byte $90,$f8,$00,$ff,$50,$ff,$0d,$1f
 p_thorn: .byte 2, 16
-  .byte $80,$c0,$00,$e1
-  .byte $80,$c0,$40,$e1
-  .byte $80,$dc,$40,$e1
-  .byte $88,$dc,$40,$fd
-  .byte $88,$dc,$48,$fd
-  .byte $88,$dc,$48,$fd
-  .byte $88,$fc,$c8,$fd
-  .byte $98,$fc,$48,$ff
-  .byte $e8,$ff,$cb,$ff
-  .byte $59,$ff,$a9,$ff
-  .byte $56,$ff,$bd,$ff
-  .byte $54,$ff,$b5,$ff
-  .byte $54,$ff,$b5,$ff
-  .byte $77,$ff,$b7,$ff
-  .byte $dc,$ff,$fd,$ff
-  .byte $54,$fe,$b5,$ff
+  .byte $08,$1c,$00,$00
+  .byte $08,$1c,$00,$00
+  .byte $08,$3e,$00,$1c
+  .byte $1c,$3e,$08,$1c
+  .byte $1c,$3e,$08,$3e
+  .byte $1c,$7f,$1c,$3e
+  .byte $3e,$7f,$1c,$3e
+  .byte $2e,$7f,$1c,$7f
+  .byte $3e,$ff,$3e,$7f
+  .byte $6f,$ff,$2e,$ff
+  .byte $5f,$ff,$5f,$ff
+  .byte $6f,$ff,$6f,$ff
+  .byte $5f,$ff,$5f,$ff
+  .byte $ff,$ff,$ff,$ff
+  .byte $00,$ff,$00,$ff
+  .byte $ff,$ff,$ff,$ff
 p_hang: .byte 2, 16
-  .byte $54,$fe,$b5,$ff
-  .byte $dc,$ff,$fd,$ff
-  .byte $77,$ff,$b7,$ff
-  .byte $54,$ff,$b5,$ff
-  .byte $54,$ff,$b5,$ff
-  .byte $56,$ff,$b5,$ff
-  .byte $5d,$ff,$b9,$ff
-  .byte $68,$ff,$eb,$ff
-  .byte $98,$fc,$49,$ff
-  .byte $88,$fc,$c8,$ff
-  .byte $88,$dc,$48,$fd
-  .byte $88,$dc,$48,$fd
-  .byte $88,$dc,$40,$fd
-  .byte $80,$dc,$40,$e1
-  .byte $80,$c0,$40,$e1
-  .byte $80,$c0,$00,$e1
+  .byte $ff,$ff,$ff,$ff
+  .byte $00,$ff,$00,$ff
+  .byte $ff,$ff,$ff,$ff
+  .byte $5f,$ff,$5f,$ff
+  .byte $6f,$ff,$6f,$ff
+  .byte $5f,$ff,$5f,$ff
+  .byte $6f,$ff,$2e,$ff
+  .byte $3e,$ff,$3e,$7f
+  .byte $2e,$7f,$1c,$7f
+  .byte $3e,$7f,$1c,$3e
+  .byte $1c,$7f,$1c,$3e
+  .byte $1c,$3e,$08,$3e
+  .byte $1c,$3e,$08,$1c
+  .byte $08,$3e,$00,$1c
+  .byte $08,$1c,$00,$00
+  .byte $08,$1c,$00,$00
 p_fern: .byte 4, 32
   .byte $00,$00,$00,$00,$00,$00,$00,$00
   .byte $00,$00,$00,$00,$00,$00,$00,$00
@@ -569,36 +584,41 @@ p_can: .byte 4, 24
 p_lamp: .byte 3, 32
   .byte $00,$00,$08,$1c,$00,$00
   .byte $00,$00,$08,$1c,$00,$00
+  .byte $00,$00,$00,$1c,$00,$00
   .byte $00,$00,$08,$1c,$00,$00
   .byte $00,$00,$08,$1c,$00,$00
-  .byte $00,$00,$08,$1c,$00,$00
-  .byte $00,$00,$08,$1c,$00,$00
-  .byte $00,$00,$08,$3c,$00,$00
-  .byte $00,$00,$18,$7f,$00,$00
-  .byte $00,$80,$36,$ff,$00,$01
-  .byte $00,$e0,$c3,$ff,$00,$03
-  .byte $c0,$f8,$80,$ff,$01,$0f
+  .byte $00,$00,$00,$1c,$00,$00
+  .byte $00,$00,$08,$3e,$00,$00
+  .byte $00,$00,$1c,$7f,$00,$00
+  .byte $00,$80,$22,$ff,$00,$00
+  .byte $00,$c0,$41,$ff,$00,$01
+  .byte $80,$f8,$80,$ff,$00,$0f
   .byte $f0,$f8,$ff,$ff,$07,$0f
+  .byte $10,$f8,$00,$ff,$04,$0f
   .byte $f0,$f8,$ff,$ff,$07,$0f
-  .byte $f0,$f8,$ff,$ff,$07,$0f
-  .byte $e0,$f8,$ff,$ff,$03,$0f
-  .byte $20,$f0,$00,$ff,$02,$07
+  .byte $20,$f8,$00,$ff,$02,$0f
+  .byte $a0,$f0,$00,$ff,$02,$07
+  .byte $a0,$f0,$08,$ff,$02,$07
+  .byte $a0,$f0,$08,$ff,$02,$07
+  .byte $a0,$f0,$1c,$ff,$02,$07
+  .byte $a0,$f0,$1c,$ff,$02,$07
+  .byte $20,$f0,$3e,$ff,$02,$07
+  .byte $20,$f0,$36,$ff,$02,$07
+  .byte $20,$f0,$36,$ff,$02,$07
+  .byte $20,$f0,$1c,$ff,$02,$07
   .byte $20,$f0,$08,$ff,$02,$07
-  .byte $20,$f0,$1c,$ff,$02,$07
   .byte $20,$f0,$3e,$ff,$02,$07
-  .byte $20,$f0,$3e,$ff,$02,$07
-  .byte $20,$f0,$3e,$ff,$02,$07
-  .byte $20,$f0,$7f,$ff,$02,$07
-  .byte $20,$f0,$3e,$ff,$02,$07
-  .byte $20,$f0,$3e,$ff,$02,$07
-  .byte $20,$f0,$3e,$ff,$02,$07
-  .byte $20,$f0,$1c,$ff,$02,$07
   .byte $e0,$fc,$ff,$ff,$03,$1f
   .byte $f8,$fc,$ff,$ff,$0f,$1f
+  .byte $08,$fc,$00,$ff,$08,$1f
   .byte $f8,$fc,$ff,$ff,$0f,$1f
-  .byte $f8,$fc,$ff,$ff,$0f,$1f
-  .byte $00,$fc,$00,$ff,$00,$1f
-  .byte $00,$00,$00,$00,$00,$00
+  .byte $c0,$fc,$ff,$ff,$01,$1f
+  .byte $00,$e0,$00,$ff,$00,$03
+flames:                                ; 4 shapes of 8 bytes
+  .byte $08,$08,$1c,$1c,$3e,$36,$36,$1c
+  .byte $00,$04,$0c,$1c,$3e,$36,$36,$1c
+  .byte $10,$10,$18,$1c,$3e,$36,$36,$1c
+  .byte $00,$00,$08,$3c,$3e,$76,$36,$1c
 p_scope: .byte 5, 32
   .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00
   .byte $00,$00,$00,$00,$00,$00,$00,$e0,$00,$01

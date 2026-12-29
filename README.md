@@ -15,13 +15,13 @@ An original game for the [Minimal 64x4](https://github.com/slu4coder/Minimal-64x
 | Left / Right, or A / D | left / right | drift |
 | Space, Up or W | fire or up | puff upwards (steam, motes and the bed refill your puffs) |
 | Down or S | down | fold and dive |
-| P / Esc | | pause / title screen, then back to MinOS |
+| P / Esc | | pause, until Space or P / title screen, then back to MinOS |
 
 Thorns, beetles, spiders, water drops, cogs and moths cost a seed. So does resting on a surface for more than about a second, because the seed takes root there. A moth flies after the light you carry, but a puff close to it blows it away. Blown into a cog, it breaks the cog. The [joystick adapter card](https://github.com/michaelkamprath/minimal-64x4-expansion-cards/tree/main/joystick-adapter) at `$FE70` is optional and detected at start.
 
 ## Levels and difficulty
 
-The first four levels have 12 rooms and 18 motes each. Finishing one refills your puffs and gives back one lost seed, up to four.
+The first four levels have 12 rooms and 18 motes each. Finishing one refills your puffs. The bed opens before you have every mote, but only a level in which you found all 18 gives back a lost seed, up to four. Once the bed is open, the light counter at the top left counts towards the 18, and the screen after each level says whether you found them all.
 
 | Level | Motes needed | |
 |---|---|---|
@@ -38,12 +38,14 @@ Choose the difficulty on the title screen with left and right. It sets how many 
 Each GitHub release has ready-made HEX files for both machines: `puffseed.<version>.hex` for the Minimal 64x4 and `puffseed-redux.<version>.hex` for the Minimal 64x4 Redux. The files with `-speech` in their name are for machines with the speech card, see [Speech](#speech). To build them yourself:
 
 ```
-    make            # both versions
+    make            # all four versions
     make original   # build/puffseed.hex, for the Minimal 64x4
     make redux      # build/puffseed-redux.hex, for the Minimal 64x4 Redux
     make speech     # the same two with speech: build/puffseed-speech.hex
                     # and build/puffseed-redux-speech.hex
 ```
+
+Building needs `make`, [BespokeASM](https://github.com/michaelkamprath/bespokeasm) 0.10.0 or later and `curl`; the tests also need Python 3 and a C compiler. Nothing else has to be set up: the first build downloads BespokeASM's descriptions of the two machines, and the first test run the microcode tables for the emulator. `make` stops with a message that names the tool if one of them is missing or too old.
 
 `make clean` deletes everything that was built or downloaded, so the next build starts from scratch and needs a network connection.
 
@@ -53,14 +55,16 @@ Both are built from the same source. `src/machine.min64x4` maps the instructions
 
 | Memory | Use |
 |---|---|
-| `$8000-$E0FF` | code, rooms, graphics, lookup tables (24 KB; `$E100-$EFFF` is free) |
-| `$1000-$3E1F` | clean playfield copy, objects, collision zones, mote flags |
-| `$00-$3D` | zero page variables, within `ZERO_PAGE_APPS` |
+| `$8000-$E0FF` | code, rooms, graphics, lookup tables (25 KB; `$E100-$EFFF` is free) |
+| `$1000-$3FFF` | clean playfield copy, objects, collision zones, mote flags, the background behind motes and cogs |
+| `$00-$7A` | zero page variables: the game uses `ZERO_PAGE_APPS` and, from `$45` on, `ZERO_PAGE_LIBS` too |
 
 - `src/puffseed.min64x4` - the game. Speeds are the constants under "tuning"; the frame rate is the spin count in `FrameWait`.
 - `src/machine.min64x4` - the differences between the two machines.
 - `src/rooms.min64x4` - the rooms, as short command lists, and the tables that set the start room, motes and enemy speeds of each level.
 - `tools/gen_art.py` - draws all graphics and writes the tables (`make art`).
+- `tools/fast_branches.py` - makes every branch of the game fast that stays within its page in all four versions, which saves a byte each (`make fast`). It is an optional step for developers that changes the source; no build runs it.
+- `tools/social_preview.py` - draws the two pictures for GitHub's social preview, `docs/social-preview.png` and `docs/social-preview-whole.png`, from a screenshot of the boss fight in the emulator (`make social-preview`).
 - `src/joysticklib.min64x4` - copied from minimal-64x4-expansion-cards.
 
 ## Speech
@@ -73,11 +77,11 @@ With the [TMS5220 speech card](https://github.com/michaelkamprath/minimal-64x4-e
 - `make speech-preview` - writes WAV files of how the card will say each phrase to `build/speech-preview`.
 - `tools/lpc.py` - converts any WAV file to TMS5220 data, and back to a WAV file that sounds like the card.
 
-The speech version uses `$8000-$EF3C`, and 5 bytes of `ZERO_PAGE_LIBS`.
+The speech version uses all of `$8000-$EFFF`, and its library the first 5 bytes of `ZERO_PAGE_LIBS`. Its lookup tables are at `$DC00-$EFFF`, and the speech data ends about 280 bytes below them.
 
 ## Tests
 
-`make test` runs both versions of the game, without and with speech, in the emulator in [`tools/emu`](tools/emu/), including complete joystick-only games: whole ones on easy and normal, and each level by itself on hard. The emulator can stand in for the speech card and check that every phrase arrives complete and in time, but it makes no sound. It is not tied to this game.
+`make test` runs both versions of the game, without and with speech, in the emulator in [`tools/emu`](tools/emu/), including complete joystick-only games: whole ones on easy and normal, and each level by itself on hard. The emulator can stand in for the speech card and check that every phrase arrives complete and in time, but it makes no sound. It is not tied to this game. Two checks need no emulator: `room_data` reads the rooms and names numbers that cannot be right, and `art_fresh` fails if the generated graphics and tables are not what `tools/gen_art.py` writes, as after a change to it without `make art`.
 
 ## License and credits
 

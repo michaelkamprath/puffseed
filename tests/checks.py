@@ -7,10 +7,12 @@ Usage: checks.py <name>, where the names are the keys of CHECKS below.
 import re
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, "tools")
 import sym  # noqa: E402
+import roomdata  # noqa: E402
 
 LABELS = sym.load()
 ZONES = 0x3D00
@@ -90,17 +92,70 @@ def check_keyboard():
 
 
 def check_pause():
-    """The seed must stand still while paused, and move again afterwards."""
+    """The seed must stand still while paused, and move again afterwards.
+
+    The pause says how to go on, and leaves nothing of that on the screen.
+    """
+    look = [
+        "+0 peek 4300 15360",
+        "+0 peek 1000 11200",
+        "+0 peek 3c00 256",
+        peek("player_pixel_x", 3),
+        peek("nobj"),
+    ]
     script = START + [
         "+1 key 4d f0 4d",
         peek("player_x", 6, 4000000),
         peek("player_x", 6, 8000000),
+        "+0 peek 5c4c 1472",  # from line 101, three above the first text
+        peek("font", 512),
         "+1 key 4d f0 4d",
         peek("player_x", 6, 4000000),
-        "+1 quit",
     ]
+    script += look + ["+250000 peek 0 1"] + look + ["+1 quit"]
     values, end = run(script)
-    return values[1] == values[2] != values[3], (values, end)
+    before, later, lines, font, after = values[1:6]
+    shown = [
+        read_text(lines, font, range(22, 28)),
+        read_text(lines[12 * 64:], font, range(12, 38)),
+    ]
+    left = dirty_bytes(*values[6:11]) & dirty_bytes(*values[12:17])
+    passed = (
+        before == later != after
+        and shown == ["PAUSED", "PRESS SPACE OR P TO RESUME"]
+        and not left
+    )
+    return passed, (shown, sorted(left)[:8], before, later, after, end)
+
+
+def check_pause_escape():
+    """Escape must lead to the title from a paused game, as it does in play.
+
+    The best score stays as it was both ways.
+    """
+    results = []
+    for pause in ([], ["+1 key 4d f0 4d", "+4000000 peek 0 1"]):
+        script = START + [peek("score", 2)] + pause + [
+            "+1 key 76 f0 76",
+            "+9000000 peek 6e4c 1024",  # line 173, column 0
+            peek("font", 512),
+            peek("hiscore", 2),
+            "+1 quit",
+        ]
+        values, _ = run(script)
+        score = next(v for v in values if len(v) == 2)
+        lines, font, best = values[-3:]
+        results.append((read_text(lines, font, range(15, 34)), score, best))
+    expected = ("PRESS SPACE OR FIRE", [50, 0], [0, 0])
+    return results == [expected, expected], results
+
+
+def check_title_steam():
+    """The short column of steam on the title has one wisp, not three."""
+    script = ["9000000 joy 00", "+2000000 peek 3c00 256", peek("nobj")]
+    values, _ = run(script + ["+1 quit"])
+    kinds = values[0][::16][:values[1][0]]
+    return kinds.count(1) == 1, kinds
 
 
 def check_escape_quits():
@@ -147,7 +202,11 @@ def read_text(screen, font, columns):
 
 
 def check_hud():
-    """The mote counter and score shown must match the values in memory."""
+    """The mote counter and score shown must match the values in memory.
+
+    Level 1 needs 12 motes for the bed. Once it has them, the counter
+    shows the 18 that the level holds, which earn a seed.
+    """
     bad = []
     for motes in (0, 9, 10, 11, 12, 18):
         score = motes * 777
@@ -163,10 +222,11 @@ def check_hud():
         values, _ = run(script)
         screen, font = values[-2:]
         shown = (
-            read_text(screen, font, range(6, 8)),
+            read_text(screen, font, range(6, 11)),
             read_text(screen, font, range(44, 49)),
         )
-        if shown != (f"{motes:02d}", f"{score:05d}"):
+        of = 12 if motes < 12 else 18
+        if shown != (f"{motes:02d}/{of}", f"{score:05d}"):
             bad.append((motes, shown))
     return not bad, bad
 
@@ -200,8 +260,9 @@ def check_difficulty():
 def check_levels():
     """Winning a level must open the next one, and the last the title."""
     script = START + [poke("lives", 2)]
-    for _ in range(4):
+    for needed in (12, 14, 16, 18):  # only the last is all of the level's
         script += [
+            poke("nmotes", needed),
             poke("won", 1),
             "+36000000 joy 10",  # after the plant has grown
             "+1000000 joy 00",
@@ -216,13 +277,152 @@ def check_levels():
     values, end = run(script)
     second, third, fourth, fifth = (values[i: i + 5] for i in (1, 6, 11, 16))
     passed = (
-        second == [[1], [0], [14], [0], [3]]
-        and third == [[2], [9], [16], [0], [4]]
-        and fourth == [[3], [11], [18], [0], [4]]
-        and fifth == [[4], [0], [3], [0], [4]]
+        second == [[1], [0], [14], [0], [2]]
+        and third == [[2], [9], [16], [0], [2]]
+        and fourth == [[3], [11], [18], [0], [2]]
+        and fifth == [[4], [0], [3], [0], [3]]
         and values[21] == values[22] != [0, 0]
     )
     return passed, (values, end)
+
+
+def check_extra_seed():
+    """A level gives a seed back only if all 18 of its motes were found."""
+    def seeds_after(case):
+        seeds, motes = case
+        script = START + [
+            poke("lives", seeds),
+            poke("nmotes", motes),
+            poke("won", 1),
+            "+36000000 joy 10",  # after the plant has grown
+            "+1000000 joy 00",
+            peek("level", 1, 8000000),
+            peek("lives"),
+        ]
+        values, _ = run(script + ["+1 quit"])
+        return values[-2] + values[-1]
+
+    cases = [(2, 12), (2, 17), (2, 18), (4, 18)]
+    with ThreadPoolExecutor(4) as pool:
+        found = list(pool.map(seeds_after, cases))
+    return found == [[1, 2], [1, 2], [1, 3], [1, 4]], found
+
+
+def check_mote_hint():
+    """After a level, the game says what all 18 motes are good for."""
+    def line(motes):
+        script = START + [
+            poke("nmotes", motes),
+            poke("won", 1),
+            f"+34000000 peek {0x430C + (72 - 3) * 64:x} 1024",
+            peek("font", 512),
+        ]
+        screen, font = run(script + ["+1 quit"])[0][-2:]
+        return read_text(screen, font, range(50))
+
+    with ThreadPoolExecutor(2) as pool:
+        found = list(pool.map(line, (12, 18)))
+    # beside the text is the backdrop, which reads as anything
+    wanted = (
+        " FIND ALL 18 MOTES TO GET A SEED BACK ",
+        " YOU FOUND ALL 18 MOTES ",
+    )
+    passed = all(text in line for text, line in zip(wanted, found))
+    return passed, found
+
+
+def check_pendulum():
+    """Steam carries a seed past the mote of the pendulum room into thorns.
+
+    The seed is put into the steam near the floor and left alone.
+    """
+    script = START + [poke("level", 2)] + place(4, 0x170, 92, 16)
+    script += ["+9000000 peek 0 1"] + place(None, 354, 190, 0)
+    script += [poke("player_vy", 0), peek("nmotes"), peek("lives")]
+    for _ in range(140):
+        script += [
+            peek("roomno", 1, 200000),
+            peek("nmotes"),
+            peek("lives"),
+            peek("player_y", 2),
+        ]
+    values, _ = run(script + ["+1 quit"])
+    motes, seeds = values[2][0], values[3][0]
+    samples = [values[i: i + 4] for i in range(4, len(values), 4)]
+    taken = lost = None
+    for n, (room, found, left, y) in enumerate(samples):
+        if room != [5]:
+            break
+        if taken is None and found[0] == motes + 1:
+            taken = n
+        if lost is None and left[0] == seeds - 1:
+            lost = (n, word(y) // 16)
+    passed = (
+        taken is not None
+        and lost is not None
+        and taken < lost[0]
+        and lost[1] < 40
+    )
+    return passed, (taken, lost, motes, seeds)
+
+
+def check_draft():
+    """A draft shows which way it blows, and is drawn inside its area only.
+
+    The blower room of level 2 is drawn three times: as it is, with its
+    draft turned round, and with a lower draft.
+    """
+    tokens = roomdata.lists(roomdata.read("src/rooms.min64x4"))["water6"]
+    draft = LABELS["water6"] + tokens.index("C_DRAFT")
+    way, column, top, columns, height = (
+        int(token) for token in tokens[tokens.index("C_DRAFT") + 1:][:5]
+    )
+
+    def background(change):
+        script = START + change + [poke("level", 1)]
+        script += place(5, 0x170, 92, 16)
+        values, _ = run(script + ["+9000000 peek 1000 11200", "+1 quit"])
+        return values[-1]
+
+    changes = (
+        [],
+        [f"+1 poke {draft + 1:x} {24 - way:x}"],
+        [f"+1 poke {draft + 5:x} 20"],
+    )
+    with ThreadPoolExecutor(3) as pool:
+        normal, turned, lower = pool.map(background, changes)
+    # The room's cog and motes are in the background too, and are not in
+    # the same picture each time: leave them out.
+    apart = set()
+    for at, token in enumerate(tokens):
+        if token in ("C_COG", "C_MOTE"):
+            a = [int(number) for number in tokens[at + 1:][:2]]
+            if token == "C_COG":
+                left, y, wide, high = a[0], a[1], 4, 32
+            else:  # a mote: its number, x / 2, y
+                left, y, wide, high = a[1] // 4, int(tokens[at + 3]), 3, 16
+            apart |= {
+                (row - 16) * 50 + left + i
+                for row in range(y, y + high)
+                for i in range(wide)
+            }
+    results = []
+    for other in (turned, lower):
+        changed = [
+            i for i in range(11200)
+            if normal[i] != other[i] and i not in apart
+        ]
+        outside = [
+            (i % 50, i // 50 + 16)
+            for i in changed
+            if not (
+                column <= i % 50 < column + columns
+                and top <= i // 50 + 16 < top + height
+            )
+        ]
+        results.append((len(changed), outside[:5]))
+    passed = all(count and not outside for count, outside in results)
+    return passed, results
 
 
 def check_level_select():
@@ -558,14 +758,40 @@ def check_boss():
         needed, fresh = values[1:3]
         cleared, objects, count, broken = values[-4:]
         kinds = objects[::16][:count[0]]
+        # but for the flames of its eyes, which flicker: lanterns at
+        # columns 21 and 26, line 40, with the flame in lines 56 to 63
+        eyes = {
+            (row - 16) * 50 + column
+            for column in (22, 27)
+            for row in range(56, 64)
+        }
+        # The cogs are in the background at the start. Where they were,
+        # only the backdrop may be left: it has up to 41 pixels there, a
+        # broken cog with its moth about 280.
+        cogs = [(15, 56), (31, 56), (23, 104), (12, 108), (34, 108)]
+        places = [
+            [
+                (row - 16) * 50 + column + i
+                for row in range(top, top + 32)
+                for i in range(4)
+            ]
+            for column, top in cogs[:len(blows)]
+        ]
+        left = [
+            sum(bin(cleared[i]).count("1") for i in place) for place in places
+        ]
+        apart = eyes.union(*places)
+        wrong = sum(
+            a != b and i not in apart
+            for i, (a, b) in enumerate(zip(cleared, fresh))
+        ) + sum(count > 60 for count in left)
         if (
             needed != [len(blows)]
             or broken != needed
-            or cleared != fresh
+            or wrong
             or {6, 7, 8} & set(kinds)
             or kinds.count(1) != 6
         ):
-            wrong = sum(a != b for a, b in zip(cleared, fresh))
             bad.append((difficulty, "end", needed, broken, wrong, kinds))
 
         # a seed that is at the bed already has to wait for that
@@ -612,7 +838,7 @@ def jam(level, room, blows):
     for line in lines:
         if line.count(" ") > 200:
             steps.append([int(v, 16) for v in line.split(":")[1].split()])
-        elif f" {LABELS['nmotes']:x}: " in line:
+        elif f" {LABELS['nmotes']:04x}: " in line:
             steps.append(int(line.split(":")[1], 16))
     sounds = []
     if speech:
@@ -686,7 +912,8 @@ def check_walls(level):
         script += place(room - 1, 0x170, 92, 16)
         script += [peek("roomno", 1, 9000000)]
         for x, y in wall + [opening]:
-            script += place(None, x, y, speed_x)
+            # protected at once: thorns may be where the seed is put
+            script += [poke("grace", 60)] + place(None, x, y, speed_x)
             for frame in range(15):
                 if frame in (1, 2):  # a move may have undone the first one
                     script += place(None, x, y, speed_x)
@@ -816,14 +1043,256 @@ def check_clean_screen(level):
     return not bad, bad
 
 
+def mote_pictures(x):
+    """Return a mote's two pictures as they are on the screen at x.
+
+    Each is 16 rows of three bytes, with bit 0 the leftmost pixel.
+    """
+    memory = sym.load_memory()
+    pictures = []
+    for name in ("s_mote0", "s_mote1"):
+        rows = memory[LABELS[name] + 2:][:64]
+        picture = []
+        for row in range(16):
+            data = (rows[row * 4] | rows[row * 4 + 2] << 8) << (x & 7)
+            picture += [data & 255, data >> 8 & 255, data >> 16]
+        pictures.append(picture)
+    return pictures
+
+
+def mote_holes(screens, x):
+    """Return how many pixels of the mote at x each look lacks.
+
+    A look is 16 lines of the screen from the mote's first column on. Each
+    line may show either picture: a look in the middle of a twinkle finds
+    the new one above and the old one below.
+    """
+    pictures = mote_pictures(x)
+    holes = []
+    for screen in screens:
+        count = 0
+        for row in range(16):
+            now = screen[row * 64:][:3]
+            count += min(
+                sum(
+                    bin(want & ~have).count("1")
+                    for want, have in zip(picture[row * 3:][:3], now)
+                )
+                for picture in pictures
+            )
+        holes.append(count)
+    return holes
+
+
+def find_mote(start):
+    """Return the place of the first mote in the room, and how to look."""
+    objects = run(start + ["+0 peek 3c00 256", "+1 quit"])[0][-1]
+    entry = objects[::16].index(2) * 16
+    x, y = word(objects[entry + 1: entry + 3]), objects[entry + 3]
+    return x, y, f"+190000 peek {0x430C + y * 64 + x // 8:x} 1024"
+
+
+def check_mote_whole():
+    """The seed's picture must not wipe a part of a mote beside it."""
+    x, y, look = find_mote(START)
+
+    def hold(frames, seed):
+        lines = []
+        for _ in range(frames):
+            lines += place(None, *seed, 0) + [poke("settle", 0)]
+            lines += [poke("grace", 0), poke("dead", 0), look]
+        return lines
+
+    # beside it without touching: right, left and below
+    places = [(x + 14, y - 4), (x - 22, y - 4), (x - 4, y + 12)]
+    far = (x - 150, y + 60)
+    bad = []
+    for seed in places:
+        script = START + hold(40, seed) + [peek("nmotes")] + hold(2, far)
+        values = run(script + ["+1 quit"])[0][1:]
+        # the seed is in front of the mote, and its outline may hide a few
+        # pixels; a wiped part of the mote is 30 and more
+        holes = mote_holes(values[:40] + values[-1:], x)
+        if values[40] != [0] or max(holes) > 12 or holes[-1]:
+            bad.append((seed, values[40], holes))
+    return not bad, bad
+
+
+def check_mote_steam():
+    """Steam that passes a mote must not wipe a part of it."""
+    # the pendulum room of level 3, whose mote hangs in the steam
+    start = START + [poke("level", 2)] + place(4, 0x170, 92, 16)
+    start += ["+9000000 peek 0 1"]
+    x, y, look = find_mote(start)
+    script = list(start)
+    for _ in range(120):
+        script += place(None, 60, 150, 0) + [poke("settle", 0)]
+        script += [poke("grace", 60), poke("dead", 0), look]
+        script += ["+0 peek 3c00 256"]
+    values = run(script + [peek("roomno"), "+1 quit"])[0]
+    holes = mote_holes(values[-241:-1:2], x)
+    bad = []
+    for i, objects in enumerate(values[-240:-1:2]):
+        wisps = [
+            objects[at + 3]
+            for at in range(0, 256, 16)
+            if objects[at] == 1
+            and abs(word(objects[at + 1: at + 3]) - x) < 24
+        ]
+        # A wisp is in front of the mote, and hides the pixels beside its
+        # own. With no wisp there, the mote has to be whole.
+        near = any(y - 14 < wisp < y + 20 for wisp in wisps)
+        if holes[i] > (32 if near else 0):
+            bad.append((i, holes[i], wisps))
+    return values[-1] == [5] and not bad, (x, y, values[-1], bad[:8])
+
+
+def check_flames():
+    """A lantern's flame flickers, but not under the seed's picture.
+
+    Two lanterns in one room must not flicker alike.
+    """
+    # the potting cellar of level 1 has a lantern at column 24, line 24
+    column, top = 24 + 1, 24 + 16
+    start = START + place(7, 0x170, 92, 16) + ["+9000000 peek 0 1"]
+    look = [
+        f"+190000 peek {0x430C + top * 64 + column:x} 512",
+        f"+0 peek {0x1000 + (top - 16) * 50 + column:x} 400",
+    ]
+    memory = sym.load_memory()
+    shapes = [
+        list(memory[LABELS["flames"] + 8 * i:][:8]) for i in range(4)
+    ] if "flames" in LABELS else []
+
+    def watch(seed, grace, frames=64):
+        script = list(start)
+        for _ in range(frames):
+            script += place(None, *seed, 0) + [poke("settle", 0)]
+            script += [poke("grace", grace), poke("dead", 0)] + look
+        values = run(script + [peek("roomno"), "+1 quit"])[0]
+        screen = [value[::64] for value in values[-2 * frames - 1:-1:2]]
+        behind = [value[::50] for value in values[-2 * frames:-1:2]]
+        return screen, behind, values[-1]
+
+    screen, behind, room = watch((60, 150), 60)
+    seen = {tuple(flame) for flame in screen}
+    # in the background; a seed that blinks is not there half the time
+    _, under, _ = watch((column * 8 - 8, top - 6), 0)
+    bad = []
+    if room != [8] or len(seen) < 3 or not seen <= set(map(tuple, shapes)):
+        bad.append(("away", room, len(seen), sorted(seen)[:2]))
+    if sum(a != b for a, b in zip(screen, behind)) > 2:
+        bad.append("screen and background differ")
+    if len({tuple(flame) for flame in under[8:]}) != 1:
+        bad.append("flickers under the seed")
+
+    # the eyes of the great clockwork: columns 22 and 27, from line 56
+    boss = ["9000000 joy 00", "+400000 key 12"]
+    for code in ("3e", "26", "3e", "2e"):
+        boss += [f"+400000 key {code}", f"+400000 key f0 {code}"]
+    boss += ["+400000 key f0 12", "+9000000 peek 0 1"]
+    for _ in range(96):
+        boss += place(None, 60, 150, 0) + [poke("settle", 0)]
+        boss += [poke("grace", 60), poke("dead", 0)]
+        boss += [f"+190000 peek {0x430C + 56 * 64 + 22:x} 512"]
+    values = run(boss + ["+1 quit"])[0][-96:]
+    eyes = [[value[at::64] for value in values] for at in (0, 5)]
+    changes = [
+        {i for i in range(1, 96) if eye[i] != eye[i - 1]} for eye in eyes
+    ]
+    alike = sum(left == right for left, right in zip(*eyes))
+    if not changes[0] or not changes[1] or changes[0] & changes[1]:
+        bad.append(("the eyes change together", sorted(changes[0])[:6]))
+    if alike > 12:
+        bad.append(("the eyes show the same flame", alike))
+    return not bad, bad
+
+
+def check_cog_whole():
+    """A moth that flies over a cog must not wipe a part of it."""
+    # the great clockwork: the seed waits beside the cog at column 31,
+    # line 56, and the moth comes across that cog
+    column, top = 31, 56
+    script = ["9000000 joy 00", "+400000 key 12"]
+    for code in ("3e", "26", "3e", "2e"):
+        script += [f"+400000 key {code}", f"+400000 key f0 {code}"]
+    script += ["+400000 key f0 12", "+9000000 peek 0 1"]
+    for frame in range(125):
+        script += place(None, 304, 62, 0) + [poke("settle", 0)]
+        script += [poke("grace", 60 if frame < 30 else 0), poke("dead", 0)]
+        script += [f"+190000 peek {0x430C + top * 64 + column:x} 2048"]
+        script += ["+0 peek 3c00 256"]
+    values = run(script + ["+1 quit"])[0][-250:]
+    memory = sym.load_memory()
+    pictures = [
+        memory[LABELS[name] + 2:][:256:2]
+        for name in ("s_cog0", "s_cog1", "s_cog2")
+    ]
+    bad, crossed = [], 0
+    for i in range(125):
+        screen, objects = values[2 * i], values[2 * i + 1]
+        # each byte may show any of the cog's pictures, as it turns
+        holes = sum(
+            min(
+                bin(picture[row * 4 + i] & ~screen[row * 64 + i]).count("1")
+                for picture in pictures
+            )
+            for row in range(32)
+            for i in range(4)
+        )
+        moths = [
+            (word(objects[at + 1: at + 3]), objects[at + 3])
+            for at in range(0, 256, 16)
+            if objects[at] == 7
+        ]
+        near = any(
+            column * 8 - 28 < x < column * 8 + 40 and top - 20 < y < top + 36
+            for x, y in moths
+        )
+        crossed += near
+        # in front of the cog the moth hides the pixels beside its own
+        if holes > (COG_HIDDEN if near else 0):
+            bad.append((i, holes, moths))
+    return crossed > 20 and not bad, (crossed, bad[:6])
+
+
+COG_HIDDEN = 90
+
+
+def check_art_fresh():
+    """The generated graphics and tables must be what gen_art.py writes."""
+    stale = []
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run(
+            [sys.executable, "tools/gen_art.py", folder], check=True
+        )
+        for name in ("art.min64x4", "tables.min64x4"):
+            with open(f"{folder}/{name}") as new, open(f"src/{name}") as old:
+                if new.read() != old.read():
+                    stale.append(f"src/{name} is out of date: run 'make art'")
+    return not stale, stale
+
+
 CHECKS = {
     "keyboard": check_keyboard,
     "pause": check_pause,
+    "pause_escape": check_pause_escape,
+    "title_steam": check_title_steam,
     "escape_quits": check_escape_quits,
     "gameover": check_gameover,
     "hud": check_hud,
     "difficulty": check_difficulty,
     "levels": check_levels,
+    "extra_seed": check_extra_seed,
+    "mote_hint": check_mote_hint,
+    "pendulum": check_pendulum,
+    "room_data": roomdata.check,
+    "art_fresh": check_art_fresh,
+    "mote_whole": check_mote_whole,
+    "mote_steam": check_mote_steam,
+    "flames": check_flames,
+    "cog_whole": check_cog_whole,
+    "draft": check_draft,
     "level_select": check_level_select,
     "monster_speed": check_monster_speed,
     "moth": check_moth,
